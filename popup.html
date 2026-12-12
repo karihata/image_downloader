@@ -32,6 +32,7 @@
             <option value="100">100px以上</option>
             <option value="200">200px以上</option>
             <option value="400">400px以上</option>
+            <option value="600">600px以上</option>
           </select>
         </label>
         <label class="filter-item">
@@ -55,7 +56,13 @@
           <button id="selectAllBtn" class="btn btn-secondary" type="button">表示中をすべて選択</button>
           <button id="deselectAllBtn" class="btn btn-secondary" type="button">選択解除</button>
         </div>
-        <span id="selectionCount" class="selection-count">0件選択中</span>
+        <div class="action-right">
+          <label class="hover-zoom-option" title="画像にカーソルを乗せたとき拡大プレビューを表示します">
+            <input type="checkbox" id="hoverZoomToggle" checked>
+            <span>ホバーで拡大</span>
+          </label>
+          <span id="selectionCount" class="selection-count">0件選択中</span>
+        </div>
       </div>
     </section>
 
@@ -73,6 +80,10 @@
         選択した画像をダウンロード (0)
       </button>
     </footer>
+    <div id="hoverPreview" class="hover-preview" hidden>
+      <img id="hoverPreviewImg" alt="">
+      <div id="hoverPreviewInfo" class="hover-preview-info"></div>
+    </div>
     <div id="toast" class="toast" hidden></div>
   </div>
   <script src="popup.js"></script>

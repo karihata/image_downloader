@@ -14,6 +14,13 @@
   const subfolderInput = document.getElementById('subfolderInput');
   const downloadBtn = document.getElementById('downloadBtn');
   const toastEl = document.getElementById('toast');
+  const gridContainer = document.getElementById('gridContainer');
+  const hoverZoomToggle = document.getElementById('hoverZoomToggle');
+  const hoverPreview = document.getElementById('hoverPreview');
+  const hoverPreviewImg = document.getElementById('hoverPreviewImg');
+  const hoverPreviewInfo = document.getElementById('hoverPreviewInfo');
+
+  const HOVER_ZOOM_STORAGE_KEY = 'pageImageDownloader.hoverZoom';
 
   /** @type {Array<{url: string, alt: string, width: number, height: number, ext: string}>} */
   let allImages = [];
@@ -36,9 +43,53 @@
   }
 
   function showStatus(message) {
+    hideHoverPreview();
     imageGrid.hidden = true;
     statusMessage.hidden = false;
     statusMessage.textContent = message;
+  }
+
+  let lastPointerPos = { x: 0, y: 0 };
+
+  function positionHoverPreview(clientX, clientY) {
+    if (hoverPreview.hidden) return;
+    lastPointerPos = { x: clientX, y: clientY };
+
+    const offset = 14;
+    const margin = 8;
+    const rect = hoverPreview.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+
+    let left = clientX + offset;
+    if (left + rect.width + margin > vw) {
+      left = clientX - rect.width - offset;
+    }
+    left = Math.max(margin, Math.min(left, vw - rect.width - margin));
+
+    let top = clientY + offset;
+    if (top + rect.height + margin > vh) {
+      top = clientY - rect.height - offset;
+    }
+    top = Math.max(margin, Math.min(top, vh - rect.height - margin));
+
+    hoverPreview.style.left = `${left}px`;
+    hoverPreview.style.top = `${top}px`;
+  }
+
+  function showHoverPreview(item, event) {
+    if (!hoverZoomToggle.checked) return;
+
+    hoverPreviewImg.src = item.url;
+    const sizeText = item.width > 0 && item.height > 0 ? `${item.width}×${item.height}` : 'サイズ不明';
+    const extText = (item.ext || 'IMG').toUpperCase();
+    hoverPreviewInfo.textContent = `${sizeText} · ${extText}`;
+    hoverPreview.hidden = false;
+    positionHoverPreview(event.clientX, event.clientY);
+  }
+
+  function hideHoverPreview() {
+    hoverPreview.hidden = true;
   }
 
   function detectExtension(url) {
@@ -280,6 +331,18 @@
         toggleCardSelection(item.url, card, checkbox);
       });
 
+      thumbWrap.addEventListener('mouseenter', (e) => {
+        showHoverPreview(item, e);
+      });
+
+      thumbWrap.addEventListener('mousemove', (e) => {
+        if (!hoverPreview.hidden) {
+          positionHoverPreview(e.clientX, e.clientY);
+        }
+      });
+
+      thumbWrap.addEventListener('mouseleave', hideHoverPreview);
+
       thumbWrap.appendChild(checkbox);
       thumbWrap.appendChild(img);
       meta.appendChild(sizeSpan);
@@ -447,6 +510,34 @@
   });
 
   downloadBtn.addEventListener('click', downloadSelectedImages);
+
+  hoverPreviewImg.addEventListener('load', () => {
+    if (!hoverPreview.hidden) {
+      positionHoverPreview(lastPointerPos.x, lastPointerPos.y);
+    }
+  });
+
+  gridContainer.addEventListener('scroll', hideHoverPreview);
+
+  hoverZoomToggle.addEventListener('change', () => {
+    if (!hoverZoomToggle.checked) {
+      hideHoverPreview();
+    }
+    try {
+      localStorage.setItem(HOVER_ZOOM_STORAGE_KEY, hoverZoomToggle.checked ? '1' : '0');
+    } catch {
+      // Ignore storage errors
+    }
+  });
+
+  try {
+    const savedHoverZoom = localStorage.getItem(HOVER_ZOOM_STORAGE_KEY);
+    if (savedHoverZoom !== null) {
+      hoverZoomToggle.checked = savedHoverZoom === '1';
+    }
+  } catch {
+    // Ignore storage errors
+  }
 
   // Initialize
   loadImagesFromActiveTab();
