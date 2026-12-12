@@ -323,8 +323,13 @@
       totalBadge.textContent = `${allImages.length}件`;
       applyFilters();
     } catch (err) {
-      console.error('Failed to collect images:', err);
-      showStatus('このページから画像を取得できませんでした。\n（保護されたページや権限のないページである可能性があります）');
+      const msg = String(err?.message || '');
+      if (/Cannot access (a chrome:\/\/|contents of)/i.test(msg)) {
+        showStatus('ブラウザの内部ページや保護されたページでは画像を取得できません。');
+      } else {
+        console.warn('Failed to collect images:', err);
+        showStatus('このページから画像を取得できませんでした。\n（保護されたページや権限のないページである可能性があります）');
+      }
     }
   }
 
