@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Page Image Downloader
 // @namespace    https://github.com/karihata/image_downloader
-// @version      1.0.0
+// @version      1.1.0
 // @description  ページ内の画像をアイコン（サムネイル）で一覧表示し、選択した画像をまとめてダウンロードします（Android Firefox / PC 対応）
 // @author       karihata
 // @match        *://*/*
@@ -535,18 +535,27 @@
       position: absolute;
       inset: 0;
       z-index: 20;
-      background: rgba(15, 23, 42, 0.82);
+      background: rgba(15, 23, 42, 0.92);
       display: flex;
       flex-direction: column;
       align-items: center;
-      justify-content: center;
-      padding: 16px;
+      justify-content: space-between;
+      padding: 12px;
       gap: 10px;
+    }
+
+    .lightbox-stage {
+      flex: 1;
+      width: 100%;
+      min-height: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
     }
 
     .lightbox img {
       max-width: 100%;
-      max-height: calc(100% - 60px);
+      max-height: 100%;
       object-fit: contain;
       border-radius: 6px;
       background-color: #f1f5f9;
@@ -559,12 +568,32 @@
       background-position: 0 0, 0 8px, 8px -8px, -8px 0;
     }
 
+    .lightbox-info {
+      color: #e2e8f0;
+      font-size: 13px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+
     .lightbox-bar {
+      width: 100%;
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
-      gap: 12px;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    .lightbox-bar .btn {
+      height: 42px;
+      padding: 0 14px;
+      font-size: 14px;
+    }
+
+    .btn-lightbox-select.is-selected {
+      background: #10b981;
       color: #ffffff;
-      font-size: 12px;
+      border-color: #059669;
     }
 
     /* Toast */
@@ -593,6 +622,133 @@
 
     .toast.success {
       background: #059669;
+    }
+
+    /* Touch / Mobile Responsive UI */
+    @media (pointer: coarse), (max-width: 768px) {
+      .fab {
+        width: 56px;
+        height: 56px;
+        right: 16px;
+        bottom: 20px;
+      }
+
+      .overlay {
+        padding: 0;
+      }
+
+      .modal {
+        width: 100vw;
+        height: 100dvh;
+        max-width: 100vw;
+        max-height: 100dvh;
+        border-radius: 0;
+        font-size: 15px;
+      }
+
+      .header {
+        padding: 12px 14px;
+      }
+
+      .header h1 {
+        font-size: 16px;
+      }
+
+      .badge {
+        font-size: 13px;
+        padding: 3px 10px;
+      }
+
+      .icon-btn {
+        width: 42px;
+        height: 42px;
+      }
+
+      .filters {
+        padding: 10px 14px;
+        gap: 10px;
+      }
+
+      .filter-item {
+        font-size: 14px;
+      }
+
+      .filter-item select,
+      .filter-item input {
+        height: 40px;
+        font-size: 15px;
+        padding: 0 10px;
+      }
+
+      .btn {
+        height: 40px;
+        padding: 0 14px;
+        font-size: 14px;
+      }
+
+      .selection-count {
+        font-size: 14px;
+      }
+
+      .hover-zoom-option,
+      .hover-preview {
+        display: none !important;
+      }
+
+      .grid-container {
+        padding: 12px;
+      }
+
+      .image-grid {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 10px;
+      }
+
+      .card-checkbox {
+        width: 26px;
+        height: 26px;
+        top: 8px;
+        left: 8px;
+      }
+
+      .zoom-btn {
+        width: 36px;
+        height: 36px;
+        top: 8px;
+        right: 8px;
+        border-radius: 8px;
+      }
+
+      .card-meta {
+        padding: 6px 8px;
+        font-size: 12px;
+      }
+
+      .footer {
+        padding: 12px 14px;
+        gap: 10px;
+      }
+
+      .folder-label {
+        font-size: 14px;
+      }
+
+      .folder-input {
+        height: 42px;
+        font-size: 15px;
+      }
+
+      .btn-primary {
+        width: 100%;
+        height: 46px;
+        font-size: 15px;
+      }
+
+      .toast {
+        bottom: 112px;
+        font-size: 14px;
+        padding: 10px 16px;
+      }
     }
   `;
 
@@ -689,9 +845,14 @@
         </footer>
 
         <div id="lightbox" class="lightbox" hidden>
-          <img id="lightboxImg" alt="">
+          <div class="lightbox-stage">
+            <img id="lightboxImg" alt="">
+          </div>
+          <div id="lightboxInfo" class="lightbox-info"></div>
           <div class="lightbox-bar">
-            <span id="lightboxInfo"></span>
+            <button id="lightboxPrevBtn" class="btn btn-secondary" type="button">← 前へ</button>
+            <button id="lightboxSelectBtn" class="btn btn-secondary btn-lightbox-select" type="button">選択する</button>
+            <button id="lightboxNextBtn" class="btn btn-secondary" type="button">次へ →</button>
             <button id="lightboxCloseBtn" class="btn btn-secondary" type="button">閉じる</button>
           </div>
         </div>
@@ -734,8 +895,13 @@
   const lightbox = $('lightbox');
   const lightboxImg = $('lightboxImg');
   const lightboxInfo = $('lightboxInfo');
+  const lightboxPrevBtn = $('lightboxPrevBtn');
+  const lightboxNextBtn = $('lightboxNextBtn');
+  const lightboxSelectBtn = $('lightboxSelectBtn');
   const lightboxCloseBtn = $('lightboxCloseBtn');
   const toastEl = $('toast');
+
+  let currentLightboxIndex = -1;
 
   // 初期設定の反映
   hoverZoomToggle.checked = Boolean(getSetting(STORAGE_KEY_HOVER_ZOOM, true));
@@ -939,8 +1105,16 @@
     hoverPreview.style.top = `${top}px`;
   }
 
+  function canHoverZoom() {
+    return (
+      hoverZoomToggle.checked &&
+      window.matchMedia('(hover: hover) and (pointer: fine)').matches
+    );
+  }
+
   function showHoverPreview(item, event) {
-    if (!hoverZoomToggle.checked) return;
+    if (!canHoverZoom()) return;
+    if (event && event.pointerType && event.pointerType !== 'mouse') return;
     hoverPreviewImg.src = item.url;
     const sizeText = item.width > 0 && item.height > 0 ? `${item.width}×${item.height}` : 'サイズ不明';
     const extText = (item.ext || 'IMG').toUpperCase();
@@ -953,12 +1127,24 @@
     hoverPreview.hidden = true;
   }
 
-  function openLightbox(item) {
+  function updateLightboxSelectBtn(url) {
+    const isSel = selectedUrls.has(url);
+    lightboxSelectBtn.textContent = isSel ? '選択済み ✓' : '選択する';
+    lightboxSelectBtn.classList.toggle('is-selected', isSel);
+  }
+
+  function openLightbox(index) {
+    if (index < 0 || index >= filteredImages.length) return;
     hideHoverPreview();
+    currentLightboxIndex = index;
+    const item = filteredImages[index];
     lightboxImg.src = item.url;
     const sizeText = item.width > 0 && item.height > 0 ? `${item.width}×${item.height}` : 'サイズ不明';
     const extText = (item.ext || 'IMG').toUpperCase();
-    lightboxInfo.textContent = `${sizeText} · ${extText}`;
+    lightboxInfo.textContent = `${index + 1} / ${filteredImages.length} ・ ${sizeText} ・ ${extText}`;
+    lightboxPrevBtn.disabled = index === 0;
+    lightboxNextBtn.disabled = index === filteredImages.length - 1;
+    updateLightboxSelectBtn(item.url);
     lightbox.hidden = false;
   }
 
@@ -980,7 +1166,7 @@
 
     const fragment = document.createDocumentFragment();
 
-    for (const item of filteredImages) {
+    filteredImages.forEach((item, index) => {
       const card = document.createElement('div');
       card.className = 'image-card';
       if (selectedUrls.has(item.url)) {
@@ -1000,7 +1186,7 @@
       zoomBtn.title = '拡大表示';
       zoomBtn.setAttribute('aria-label', '拡大表示');
       zoomBtn.innerHTML = `
-        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="11" cy="11" r="7"></circle>
           <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
           <line x1="11" y1="8" x2="11" y2="14"></line>
@@ -1042,6 +1228,45 @@
         sizeSpan.textContent = '読込不可';
       });
 
+      let longPressTimer = null;
+      let longPressTriggered = false;
+      let startPos = { x: 0, y: 0 };
+
+      const clearLongPress = () => {
+        if (longPressTimer) {
+          clearTimeout(longPressTimer);
+          longPressTimer = null;
+        }
+      };
+
+      thumbWrap.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'mouse' || e.target === checkbox || e.target.closest('.zoom-btn')) return;
+        longPressTriggered = false;
+        startPos = { x: e.clientX, y: e.clientY };
+        clearLongPress();
+        longPressTimer = setTimeout(() => {
+          longPressTriggered = true;
+          openLightbox(index);
+        }, 450);
+      });
+
+      thumbWrap.addEventListener('pointermove', (e) => {
+        if (e.pointerType === 'mouse') {
+          if (!hoverPreview.hidden) {
+            positionHoverPreview(e.clientX, e.clientY);
+          }
+          return;
+        }
+        if (longPressTimer) {
+          const dx = Math.abs(e.clientX - startPos.x);
+          const dy = Math.abs(e.clientY - startPos.y);
+          if (dx > 10 || dy > 10) clearLongPress();
+        }
+      });
+
+      thumbWrap.addEventListener('pointerup', clearLongPress);
+      thumbWrap.addEventListener('pointercancel', clearLongPress);
+
       checkbox.addEventListener('click', (e) => {
         e.stopPropagation();
         toggleCardSelection(item.url, card, checkbox);
@@ -1049,24 +1274,28 @@
 
       zoomBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        openLightbox(item);
+        openLightbox(index);
       });
 
       card.addEventListener('click', () => {
+        if (longPressTriggered) {
+          longPressTriggered = false;
+          return;
+        }
         toggleCardSelection(item.url, card, checkbox);
       });
 
-      thumbWrap.addEventListener('mouseenter', (e) => {
-        showHoverPreview(item, e);
-      });
-
-      thumbWrap.addEventListener('mousemove', (e) => {
-        if (!hoverPreview.hidden) {
-          positionHoverPreview(e.clientX, e.clientY);
+      thumbWrap.addEventListener('pointerenter', (e) => {
+        if (e.pointerType === 'mouse') {
+          showHoverPreview(item, e);
         }
       });
 
-      thumbWrap.addEventListener('mouseleave', hideHoverPreview);
+      thumbWrap.addEventListener('pointerleave', (e) => {
+        if (e.pointerType === 'mouse') {
+          hideHoverPreview();
+        }
+      });
 
       thumbWrap.appendChild(checkbox);
       thumbWrap.appendChild(zoomBtn);
@@ -1076,7 +1305,7 @@
       card.appendChild(thumbWrap);
       card.appendChild(meta);
       fragment.appendChild(card);
-    }
+    });
 
     imageGrid.appendChild(fragment);
   }
@@ -1287,11 +1516,38 @@
     setSetting(STORAGE_KEY_HOVER_ZOOM, hoverZoomToggle.checked);
   });
 
+  lightboxPrevBtn.addEventListener('click', () => {
+    if (currentLightboxIndex > 0) {
+      openLightbox(currentLightboxIndex - 1);
+    }
+  });
+
+  lightboxNextBtn.addEventListener('click', () => {
+    if (currentLightboxIndex < filteredImages.length - 1) {
+      openLightbox(currentLightboxIndex + 1);
+    }
+  });
+
+  lightboxSelectBtn.addEventListener('click', () => {
+    if (currentLightboxIndex < 0 || currentLightboxIndex >= filteredImages.length) return;
+    const item = filteredImages[currentLightboxIndex];
+    if (selectedUrls.has(item.url)) {
+      selectedUrls.delete(item.url);
+    } else {
+      selectedUrls.add(item.url);
+    }
+    updateLightboxSelectBtn(item.url);
+    updateSelectionUI();
+    renderGrid();
+  });
+
   lightboxCloseBtn.addEventListener('click', () => {
     lightbox.hidden = true;
   });
   lightbox.addEventListener('click', (e) => {
-    if (e.target === lightbox) lightbox.hidden = true;
+    if (e.target === lightbox || e.target.classList.contains('lightbox-stage')) {
+      lightbox.hidden = true;
+    }
   });
 
   document.addEventListener('keydown', (e) => {
