@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Page Image Downloader
 // @namespace    https://github.com/karihata/image_downloader
-// @version      1.5.0
+// @version      1.6.0
 // @description  ページ内の画像をアイコン（サムネイル）で一覧表示し、選択した画像をまとめてダウンロードします（Android Firefox / PC 対応）
 // @author       karihata
 // @match        *://*/*
@@ -868,7 +868,7 @@
       <div class="modal" role="dialog" aria-modal="true" aria-label="ページ画像ダウンローダー">
         <header class="header">
           <div class="header-title">
-            <h1>ページ画像ダウンローダー <small style="font-weight:500;color:#64748b;font-size:11px;">v1.5.0</small></h1>
+            <h1>ページ画像ダウンローダー <small style="font-weight:500;color:#64748b;font-size:11px;">v1.6.0</small></h1>
             <span id="totalBadge" class="badge">0件</span>
           </div>
           <div class="header-actions">
@@ -1554,13 +1554,35 @@
   }
 
   function triggerAnchorDownload(blobUrl, filename) {
+    const flatName = (filename || 'image').split('/').pop() || 'image';
     const a = document.createElement('a');
     a.href = blobUrl;
-    a.download = filename;
+    a.download = flatName;
+    a.rel = 'noopener';
     a.style.display = 'none';
     document.body.appendChild(a);
     a.click();
-    setTimeout(() => a.remove(), 1000);
+    setTimeout(() => a.remove(), 1500);
+  }
+
+  function dataUrlToBlob(dataUrl) {
+    const parts = dataUrl.split(',');
+    const header = parts[0] || '';
+    const body = parts[1] || '';
+    const mimeMatch = header.match(/data:([^;]+)/);
+    const mime = mimeMatch ? mimeMatch[1] : 'application/octet-stream';
+    const isBase64 = header.includes(';base64');
+
+    if (isBase64) {
+      const bin = atob(body);
+      const len = bin.length;
+      const bytes = new Uint8Array(len);
+      for (let i = 0; i < len; i++) {
+        bytes[i] = bin.charCodeAt(i);
+      }
+      return new Blob([bytes], { type: mime });
+    }
+    return new Blob([decodeURIComponent(body)], { type: mime });
   }
 
   function downloadViaXhr(url, filename) {
@@ -1573,42 +1595,127 @@
         method: 'GET',
         url,
         responseType: 'blob',
+        timeout: 15000,
+        headers: {
+          Referer: location.href
+        },
         onload: (res) => {
           if (res.status >= 200 && res.status < 300 && res.response) {
             const blobUrl = URL.createObjectURL(res.response);
             triggerAnchorDownload(blobUrl, filename);
-            setTimeout(() => URL.revokeObjectURL(blobUrl), 10000);
+            setTimeout(() => URL.revokeObjectURL(blobUrl), 15000);
             resolve();
           } else {
             reject(new Error(`HTTP ${res.status}`));
           }
         },
-        onerror: (err) => reject(err)
+        onerror: (err) => reject(err || new Error('GM_xmlhttpRequest error')),
+        ontimeout: () => reject(new Error('GM_xmlhttpRequest timeout'))
       });
     });
   }
 
-  function downloadSingleImage(url, filename) {
-    if (url.startsWith('data:')) {
-      triggerAnchorDownload(url, filename);
-      return Promise.resolve();
-    }
+  async function downloadViaFetch(url, filename) {
+    const res = await fetch(url, { mode: 'cors', credentials: 'include' });
+    if (!res.ok) throw new Error(`Fetch HTTP ${res.status}`);
+    const blob = await res.blob();
+    const blobUrl = URL.createObjectURL(blob);
+    triggerAnchorDownload(blobUrl, filename);
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 15000);
+  }
 
+  function downloadViaGmDownload(url, filename) {
     return new Promise((resolve, reject) => {
-      if (typeof GM_download === 'function') {
+      if (typeof GM_download !== 'function') {
+        reject(new Error('GM_download unavailable'));
+        return;
+      }
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          reject(new Error('GM_download timeout'));
+        }
+      }, 4500);
+
+      try {
         GM_download({
           url,
           name: filename,
           saveAs: false,
-          onload: () => resolve(),
-          onerror: () => {
-            downloadViaXhr(url, filename).then(resolve).catch(reject);
+          onload: () => {
+            if (!settled) {
+              settled = true;
+              clearTimeout(timer);
+              resolve();
+            }
+          },
+          onerror: (err) => {
+            if (!settled) {
+              settled = true;
+              clearTimeout(timer);
+              reject(err || new Error('GM_download error'));
+            }
+          },
+          ontimeout: () => {
+            if (!settled) {
+              settled = true;
+              clearTimeout(timer);
+              reject(new Error('GM_download timeout'));
+            }
           }
         });
-      } else {
-        downloadViaXhr(url, filename).then(resolve).catch(reject);
+      } catch (err) {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          reject(err);
+        }
       }
     });
+  }
+
+  async function downloadSingleImage(url, filename) {
+    if (url.startsWith('data:')) {
+      try {
+        const blob = dataUrlToBlob(url);
+        const blobUrl = URL.createObjectURL(blob);
+        triggerAnchorDownload(blobUrl, filename);
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 15000);
+      } catch {
+        triggerAnchorDownload(url, filename);
+      }
+      return;
+    }
+
+    const isAndroid = /Android/i.test(navigator.userAgent);
+    if (isAndroid) {
+      // Android Firefox の Tampermonkey では GM_download が無反応になることがあるため
+      // GM_xmlhttpRequest (Blob) -> <a download> を優先する
+      try {
+        await downloadViaXhr(url, filename);
+        return;
+      } catch {
+        // Fallback to fetch / GM_download
+      }
+      try {
+        await downloadViaFetch(url, filename);
+        return;
+      } catch {
+        await downloadViaGmDownload(url, filename);
+      }
+      return;
+    }
+
+    try {
+      await downloadViaGmDownload(url, filename);
+    } catch {
+      try {
+        await downloadViaXhr(url, filename);
+      } catch {
+        await downloadViaFetch(url, filename);
+      }
+    }
   }
 
   async function downloadSelectedImages() {
@@ -1616,13 +1723,12 @@
     if (targets.length === 0) return;
 
     downloadBtn.disabled = true;
-    downloadBtn.textContent = 'ダウンロード中...';
-
     const subfolder = subfolderInput.value.trim();
     let successCount = 0;
     let failCount = 0;
 
     for (let i = 0; i < targets.length; i++) {
+      downloadBtn.textContent = `ダウンロード中... (${i + 1}/${targets.length})`;
       const url = targets[i];
       const item = allImages.find((img) => img.url === url);
       const ext = item ? item.ext : detectExtension(url);
@@ -1637,7 +1743,7 @@
       }
 
       if (i < targets.length - 1) {
-        await new Promise((r) => setTimeout(r, 150));
+        await new Promise((r) => setTimeout(r, 250));
       }
     }
 
