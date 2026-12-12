@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "Page Image Downloader",
+  "version": "1.0.0",
+  "description": "現在のページ内の画像をアイコン（サムネイル）で一覧表示し、選択した画像をまとめてダウンロードします。",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "downloads"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "ページ内の画像を選択してダウンロード",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

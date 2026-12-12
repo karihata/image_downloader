@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Page Image Downloader</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <div class="header-title">
+        <img src="icons/icon48.png" alt="" class="logo">
+        <h1>ページ画像ダウンローダー</h1>
+        <span id="totalBadge" class="badge">0件</span>
+      </div>
+      <button id="refreshBtn" class="icon-btn" title="ページから画像を再取得" aria-label="再取得">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="23 4 23 10 17 10"></polyline>
+          <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+        </svg>
+      </button>
+    </header>
+
+    <section class="filters">
+      <div class="filter-row">
+        <label class="filter-item">
+          <span>最小サイズ</span>
+          <select id="minSizeFilter">
+            <option value="0">すべて</option>
+            <option value="50" selected>50px以上</option>
+            <option value="100">100px以上</option>
+            <option value="200">200px以上</option>
+            <option value="400">400px以上</option>
+          </select>
+        </label>
+        <label class="filter-item">
+          <span>形式</span>
+          <select id="formatFilter">
+            <option value="all">すべて</option>
+            <option value="jpg">JPG / JPEG</option>
+            <option value="png">PNG</option>
+            <option value="webp">WebP</option>
+            <option value="gif">GIF</option>
+            <option value="svg">SVG</option>
+          </select>
+        </label>
+        <label class="filter-item filter-search">
+          <input type="search" id="searchInput" placeholder="URLやaltで絞り込み...">
+        </label>
+      </div>
+
+      <div class="action-row">
+        <div class="select-buttons">
+          <button id="selectAllBtn" class="btn btn-secondary" type="button">表示中をすべて選択</button>
+          <button id="deselectAllBtn" class="btn btn-secondary" type="button">選択解除</button>
+        </div>
+        <span id="selectionCount" class="selection-count">0件選択中</span>
+      </div>
+    </section>
+
+    <main id="gridContainer" class="grid-container">
+      <div id="statusMessage" class="status-message">画像を読み込んでいます...</div>
+      <div id="imageGrid" class="image-grid" hidden></div>
+    </main>
+
+    <footer class="footer">
+      <div class="folder-input-wrap">
+        <label for="subfolderInput" class="folder-label">サブフォルダ:</label>
+        <input type="text" id="subfolderInput" class="folder-input" placeholder="任意 (例: page-images)">
+      </div>
+      <button id="downloadBtn" class="btn btn-primary" type="button" disabled>
+        選択した画像をダウンロード (0)
+      </button>
+    </footer>
+    <div id="toast" class="toast" hidden></div>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>
