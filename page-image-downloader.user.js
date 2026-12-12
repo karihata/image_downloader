@@ -1,0 +1,1316 @@
+// ==UserScript==
+// @name         Page Image Downloader
+// @namespace    https://github.com/karihata/image_downloader
+// @version      1.0.0
+// @description  ページ内の画像をアイコン（サムネイル）で一覧表示し、選択した画像をまとめてダウンロードします（Android Firefox / PC 対応）
+// @author       karihata
+// @match        *://*/*
+// @grant        GM_download
+// @grant        GM_xmlhttpRequest
+// @grant        GM_registerMenuCommand
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @connect      *
+// @run-at       document-idle
+// ==/UserScript==
+
+(() => {
+  'use strict';
+
+  // iframe 内では起動しない
+  if (window.top !== window.self) return;
+
+  const HOST_ID = 'pid-userscript-host';
+  if (document.getElementById(HOST_ID)) return;
+
+  const STORAGE_KEY_HOVER_ZOOM = 'hoverZoom';
+  const STORAGE_KEY_SHOW_FAB = 'showFab';
+
+  /** @type {Array<{url: string, alt: string, width: number, height: number, ext: string}>} */
+  let allImages = [];
+  /** @type {Array<{url: string, alt: string, width: number, height: number, ext: string}>} */
+  let filteredImages = [];
+  /** @type {Set<string>} */
+  const selectedUrls = new Set();
+  let isOpen = false;
+  let toastTimer = null;
+  let lastPointerPos = { x: 0, y: 0 };
+
+  function getSetting(key, defaultValue) {
+    try {
+      if (typeof GM_getValue === 'function') {
+        return GM_getValue(key, defaultValue);
+      }
+      const raw = localStorage.getItem(`pid.${key}`);
+      return raw === null ? defaultValue : JSON.parse(raw);
+    } catch {
+      return defaultValue;
+    }
+  }
+
+  function setSetting(key, value) {
+    try {
+      if (typeof GM_setValue === 'function') {
+        GM_setValue(key, value);
+      } else {
+        localStorage.setItem(`pid.${key}`, JSON.stringify(value));
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  // Shadow DOM ホスト作成
+  const host = document.createElement('div');
+  host.id = HOST_ID;
+  host.style.cssText = 'all: initial; position: fixed; z-index: 2147483647; top: 0; left: 0; width: 0; height: 0;';
+  const shadow = host.attachShadow({ mode: 'open' });
+
+  const style = document.createElement('style');
+  style.textContent = `
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif;
+    }
+
+    [hidden] {
+      display: none !important;
+    }
+
+    /* Floating Action Button */
+    .fab {
+      position: fixed;
+      right: 14px;
+      bottom: 18px;
+      z-index: 2147483646;
+      width: 46px;
+      height: 46px;
+      border-radius: 50%;
+      border: none;
+      background: linear-gradient(135deg, #2563eb, #3b82f6);
+      color: #ffffff;
+      box-shadow: 0 4px 14px rgba(37, 99, 235, 0.45);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      opacity: 0.88;
+      transition: transform 0.15s, opacity 0.15s;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .fab:hover {
+      opacity: 1;
+      transform: scale(1.06);
+    }
+
+    .fab:active {
+      transform: scale(0.96);
+    }
+
+    /* Overlay & Modal */
+    .overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 2147483647;
+      background: rgba(15, 23, 42, 0.55);
+      backdrop-filter: blur(2px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 8px;
+    }
+
+    .modal {
+      width: min(96vw, 680px);
+      height: min(90dvh, 700px);
+      background: #f8fafc;
+      border-radius: 12px;
+      box-shadow: 0 20px 48px rgba(0, 0, 0, 0.35);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      color: #1e293b;
+      font-size: 13px;
+      position: relative;
+    }
+
+    /* Header */
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      background: #ffffff;
+      border-bottom: 1px solid #e2e8f0;
+      gap: 8px;
+    }
+
+    .header-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .header h1 {
+      font-size: 14px;
+      font-weight: 700;
+      color: #0f172a;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .badge {
+      background: #eff6ff;
+      color: #2563eb;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid #bfdbfe;
+      white-space: nowrap;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .icon-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 34px;
+      height: 34px;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      background: #ffffff;
+      color: #475569;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+
+    .icon-btn:hover {
+      background: #f1f5f9;
+      color: #0f172a;
+    }
+
+    /* Filters */
+    .filters {
+      padding: 8px 12px;
+      background: #ffffff;
+      border-bottom: 1px solid #e2e8f0;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .filter-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .filter-item {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 12px;
+      color: #475569;
+    }
+
+    .filter-item select,
+    .filter-item input {
+      height: 32px;
+      padding: 0 8px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      font-size: 12px;
+      color: #1e293b;
+      background: #ffffff;
+      outline: none;
+    }
+
+    .filter-search {
+      flex: 1;
+      min-width: 140px;
+    }
+
+    .filter-search input {
+      width: 100%;
+    }
+
+    .action-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .select-buttons {
+      display: flex;
+      gap: 6px;
+    }
+
+    .action-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .hover-zoom-option {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 12px;
+      color: #475569;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .hover-zoom-option input {
+      accent-color: #2563eb;
+      width: 16px;
+      height: 16px;
+    }
+
+    .selection-count {
+      font-size: 12px;
+      font-weight: 600;
+      color: #2563eb;
+      white-space: nowrap;
+    }
+
+    /* Buttons */
+    .btn {
+      height: 32px;
+      padding: 0 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      border: 1px solid transparent;
+      touch-action: manipulation;
+    }
+
+    .btn-secondary {
+      background: #f1f5f9;
+      color: #334155;
+      border-color: #cbd5e1;
+    }
+
+    .btn-secondary:hover {
+      background: #e2e8f0;
+    }
+
+    .btn-primary {
+      background: #2563eb;
+      color: #ffffff;
+      height: 38px;
+      padding: 0 14px;
+      white-space: nowrap;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: #1d4ed8;
+    }
+
+    .btn-primary:disabled {
+      background: #94a3b8;
+      cursor: not-allowed;
+      opacity: 0.7;
+    }
+
+    /* Grid */
+    .grid-container {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px 12px;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .status-message {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 100%;
+      color: #64748b;
+      text-align: center;
+      padding: 20px;
+      line-height: 1.6;
+    }
+
+    .image-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+      gap: 8px;
+    }
+
+    .image-card {
+      position: relative;
+      border: 2px solid #e2e8f0;
+      border-radius: 8px;
+      background: #ffffff;
+      overflow: hidden;
+      cursor: pointer;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .image-card.selected {
+      border-color: #2563eb;
+      box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.2);
+    }
+
+    .thumb-wrap {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 6px;
+      background-color: #f1f5f9;
+      background-image:
+        linear-gradient(45deg, #e2e8f0 25%, transparent 25%),
+        linear-gradient(-45deg, #e2e8f0 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #e2e8f0 75%),
+        linear-gradient(-45deg, transparent 75%, #e2e8f0 75%);
+      background-size: 12px 12px;
+      background-position: 0 0, 0 6px, 6px -6px, -6px 0;
+    }
+
+    .thumb-wrap img {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+
+    .card-checkbox {
+      position: absolute;
+      top: 5px;
+      left: 5px;
+      width: 20px;
+      height: 20px;
+      accent-color: #2563eb;
+      cursor: pointer;
+      z-index: 2;
+    }
+
+    .zoom-btn {
+      position: absolute;
+      top: 5px;
+      right: 5px;
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      border: 1px solid rgba(148, 163, 184, 0.5);
+      background: rgba(255, 255, 255, 0.88);
+      color: #334155;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      z-index: 2;
+      touch-action: manipulation;
+    }
+
+    .zoom-btn:hover {
+      background: #ffffff;
+      color: #2563eb;
+    }
+
+    .card-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 6px;
+      background: #ffffff;
+      border-top: 1px solid #f1f5f9;
+      font-size: 10px;
+      color: #475569;
+    }
+
+    .meta-size {
+      font-variant-numeric: tabular-nums;
+    }
+
+    .meta-ext {
+      font-weight: 700;
+      text-transform: uppercase;
+      color: #2563eb;
+      background: #eff6ff;
+      padding: 1px 4px;
+      border-radius: 3px;
+    }
+
+    /* Footer */
+    .footer {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px 12px;
+      background: #ffffff;
+      border-top: 1px solid #e2e8f0;
+    }
+
+    .folder-input-wrap {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex: 1;
+      min-width: 150px;
+    }
+
+    .folder-label {
+      font-size: 12px;
+      color: #475569;
+      white-space: nowrap;
+    }
+
+    .folder-input {
+      flex: 1;
+      min-width: 0;
+      height: 36px;
+      padding: 0 8px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      font-size: 12px;
+      outline: none;
+    }
+
+    /* Hover Preview (PC) */
+    .hover-preview {
+      position: fixed;
+      z-index: 2147483647;
+      pointer-events: none;
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      padding: 8px;
+      box-shadow: 0 12px 28px rgba(15, 23, 42, 0.25);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      max-width: 280px;
+    }
+
+    .hover-preview img {
+      display: block;
+      max-width: 264px;
+      max-height: 264px;
+      object-fit: contain;
+      border-radius: 4px;
+      background-color: #f1f5f9;
+      background-image:
+        linear-gradient(45deg, #e2e8f0 25%, transparent 25%),
+        linear-gradient(-45deg, #e2e8f0 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #e2e8f0 75%),
+        linear-gradient(-45deg, transparent 75%, #e2e8f0 75%);
+      background-size: 12px 12px;
+      background-position: 0 0, 0 6px, 6px -6px, -6px 0;
+    }
+
+    .hover-preview-info {
+      font-size: 11px;
+      color: #475569;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Tap Lightbox (Mobile & PC) */
+    .lightbox {
+      position: absolute;
+      inset: 0;
+      z-index: 20;
+      background: rgba(15, 23, 42, 0.82);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      gap: 10px;
+    }
+
+    .lightbox img {
+      max-width: 100%;
+      max-height: calc(100% - 60px);
+      object-fit: contain;
+      border-radius: 6px;
+      background-color: #f1f5f9;
+      background-image:
+        linear-gradient(45deg, #e2e8f0 25%, transparent 25%),
+        linear-gradient(-45deg, #e2e8f0 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #e2e8f0 75%),
+        linear-gradient(-45deg, transparent 75%, #e2e8f0 75%);
+      background-size: 16px 16px;
+      background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+    }
+
+    .lightbox-bar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      color: #ffffff;
+      font-size: 12px;
+    }
+
+    /* Toast */
+    .toast {
+      position: absolute;
+      bottom: 66px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #0f172a;
+      color: #ffffff;
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 500;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+      z-index: 30;
+      white-space: nowrap;
+      max-width: 90%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .toast.error {
+      background: #dc2626;
+    }
+
+    .toast.success {
+      background: #059669;
+    }
+  `;
+
+  const container = document.createElement('div');
+  container.innerHTML = `
+    <button id="pidFab" class="fab" type="button" title="ページ画像ダウンローダーを開く" aria-label="ページ画像ダウンローダーを開く">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="3" width="18" height="18" rx="3" ry="3"></rect>
+        <circle cx="8.5" cy="8.5" r="1.5"></circle>
+        <polyline points="21 15 16 10 5 21"></polyline>
+      </svg>
+    </button>
+
+    <div id="pidOverlay" class="overlay" hidden>
+      <div class="modal" role="dialog" aria-modal="true" aria-label="ページ画像ダウンローダー">
+        <header class="header">
+          <div class="header-title">
+            <h1>ページ画像ダウンローダー</h1>
+            <span id="totalBadge" class="badge">0件</span>
+          </div>
+          <div class="header-actions">
+            <button id="refreshBtn" class="icon-btn" type="button" title="再取得" aria-label="再取得">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="23 4 23 10 17 10"></polyline>
+                <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+              </svg>
+            </button>
+            <button id="closeBtn" class="icon-btn" type="button" title="閉じる" aria-label="閉じる">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+              </svg>
+            </button>
+          </div>
+        </header>
+
+        <section class="filters">
+          <div class="filter-row">
+            <label class="filter-item">
+              <span>最小サイズ</span>
+              <select id="minSizeFilter">
+                <option value="0">すべて</option>
+                <option value="50" selected>50px以上</option>
+                <option value="100">100px以上</option>
+                <option value="200">200px以上</option>
+                <option value="400">400px以上</option>
+                <option value="600">600px以上</option>
+              </select>
+            </label>
+            <label class="filter-item">
+              <span>形式</span>
+              <select id="formatFilter">
+                <option value="all">すべて</option>
+                <option value="jpg">JPG / JPEG</option>
+                <option value="png">PNG</option>
+                <option value="webp">WebP</option>
+                <option value="gif">GIF</option>
+                <option value="svg">SVG</option>
+              </select>
+            </label>
+            <label class="filter-item filter-search">
+              <input type="search" id="searchInput" placeholder="URLやaltで絞り込み...">
+            </label>
+          </div>
+
+          <div class="action-row">
+            <div class="select-buttons">
+              <button id="selectAllBtn" class="btn btn-secondary" type="button">表示中をすべて選択</button>
+              <button id="deselectAllBtn" class="btn btn-secondary" type="button">選択解除</button>
+            </div>
+            <div class="action-right">
+              <label class="hover-zoom-option" title="マウスカーソルを乗せたとき拡大プレビューを表示します">
+                <input type="checkbox" id="hoverZoomToggle" checked>
+                <span>ホバーで拡大</span>
+              </label>
+              <span id="selectionCount" class="selection-count">0件選択中</span>
+            </div>
+          </div>
+        </section>
+
+        <main id="gridContainer" class="grid-container">
+          <div id="statusMessage" class="status-message">画像を読み込んでいます...</div>
+          <div id="imageGrid" class="image-grid" hidden></div>
+        </main>
+
+        <footer class="footer">
+          <div class="folder-input-wrap">
+            <label for="subfolderInput" class="folder-label">サブフォルダ:</label>
+            <input type="text" id="subfolderInput" class="folder-input" placeholder="任意 (例: page-images)">
+          </div>
+          <button id="downloadBtn" class="btn btn-primary" type="button" disabled>
+            選択した画像をダウンロード (0)
+          </button>
+        </footer>
+
+        <div id="lightbox" class="lightbox" hidden>
+          <img id="lightboxImg" alt="">
+          <div class="lightbox-bar">
+            <span id="lightboxInfo"></span>
+            <button id="lightboxCloseBtn" class="btn btn-secondary" type="button">閉じる</button>
+          </div>
+        </div>
+
+        <div id="toast" class="toast" hidden></div>
+      </div>
+
+      <div id="hoverPreview" class="hover-preview" hidden>
+        <img id="hoverPreviewImg" alt="">
+        <div id="hoverPreviewInfo" class="hover-preview-info"></div>
+      </div>
+    </div>
+  `;
+
+  shadow.appendChild(style);
+  shadow.appendChild(container);
+  document.documentElement.appendChild(host);
+
+  const $ = (sel) => shadow.getElementById(sel);
+  const fabBtn = $('pidFab');
+  const overlay = $('pidOverlay');
+  const totalBadge = $('totalBadge');
+  const refreshBtn = $('refreshBtn');
+  const closeBtn = $('closeBtn');
+  const minSizeFilter = $('minSizeFilter');
+  const formatFilter = $('formatFilter');
+  const searchInput = $('searchInput');
+  const selectAllBtn = $('selectAllBtn');
+  const deselectAllBtn = $('deselectAllBtn');
+  const hoverZoomToggle = $('hoverZoomToggle');
+  const selectionCount = $('selectionCount');
+  const gridContainer = $('gridContainer');
+  const statusMessage = $('statusMessage');
+  const imageGrid = $('imageGrid');
+  const subfolderInput = $('subfolderInput');
+  const downloadBtn = $('downloadBtn');
+  const hoverPreview = $('hoverPreview');
+  const hoverPreviewImg = $('hoverPreviewImg');
+  const hoverPreviewInfo = $('hoverPreviewInfo');
+  const lightbox = $('lightbox');
+  const lightboxImg = $('lightboxImg');
+  const lightboxInfo = $('lightboxInfo');
+  const lightboxCloseBtn = $('lightboxCloseBtn');
+  const toastEl = $('toast');
+
+  // 初期設定の反映
+  hoverZoomToggle.checked = Boolean(getSetting(STORAGE_KEY_HOVER_ZOOM, true));
+  fabBtn.hidden = !getSetting(STORAGE_KEY_SHOW_FAB, true);
+
+  function showToast(message, type = 'info') {
+    if (toastTimer) clearTimeout(toastTimer);
+    toastEl.textContent = message;
+    toastEl.className = `toast ${type}`;
+    toastEl.hidden = false;
+    toastTimer = setTimeout(() => {
+      toastEl.hidden = true;
+    }, 3000);
+  }
+
+  function showStatus(message) {
+    hideHoverPreview();
+    imageGrid.hidden = true;
+    statusMessage.hidden = false;
+    statusMessage.textContent = message;
+  }
+
+  function detectExtension(url) {
+    if (!url) return '';
+    if (url.startsWith('data:image/')) {
+      const match = url.match(/^data:image\/([a-zA-Z0-9+.-]+)[;,]/);
+      if (!match) return '';
+      const subtype = match[1].toLowerCase();
+      if (subtype === 'jpeg') return 'jpg';
+      if (subtype === 'svg+xml') return 'svg';
+      return subtype;
+    }
+
+    try {
+      const parsed = new URL(url);
+      const pathname = parsed.pathname.toLowerCase();
+      const extMatch = pathname.match(/\.([a-z0-9]{2,5})$/);
+      if (extMatch) {
+        const ext = extMatch[1];
+        if (ext === 'jpeg') return 'jpg';
+        if (['jpg', 'png', 'webp', 'gif', 'svg', 'avif', 'bmp', 'ico'].includes(ext)) {
+          return ext;
+        }
+      }
+      const formatParam =
+        parsed.searchParams.get('format') ||
+        parsed.searchParams.get('fm') ||
+        parsed.searchParams.get('f');
+      if (formatParam) {
+        const norm = formatParam.toLowerCase();
+        if (norm === 'jpeg') return 'jpg';
+        if (['jpg', 'png', 'webp', 'gif', 'svg', 'avif'].includes(norm)) {
+          return norm;
+        }
+      }
+    } catch {
+      return '';
+    }
+    return '';
+  }
+
+  function collectImagesFromPage() {
+    const results = new Map();
+
+    const addImage = (rawUrl, alt, width, height) => {
+      if (!rawUrl || typeof rawUrl !== 'string') return;
+      const trimmed = rawUrl.trim();
+      if (!trimmed || trimmed.startsWith('blob:')) return;
+
+      let absUrl;
+      try {
+        absUrl = new URL(trimmed, document.baseURI).href;
+      } catch {
+        return;
+      }
+
+      if (!/^https?:|^data:image\//i.test(absUrl)) return;
+
+      const w = Math.round(Number(width) || 0);
+      const h = Math.round(Number(height) || 0);
+      const existing = results.get(absUrl);
+      if (!existing) {
+        results.set(absUrl, {
+          url: absUrl,
+          alt: (alt || '').trim(),
+          width: w,
+          height: h,
+          ext: detectExtension(absUrl)
+        });
+      } else {
+        if (w * h > existing.width * existing.height) {
+          existing.width = w;
+          existing.height = h;
+        }
+        if (!existing.alt && alt) {
+          existing.alt = alt.trim();
+        }
+      }
+    };
+
+    for (const img of document.images) {
+      if (host.contains(img)) continue;
+      const src =
+        img.currentSrc ||
+        img.src ||
+        img.getAttribute('data-src') ||
+        img.getAttribute('data-original') ||
+        '';
+      const w = img.naturalWidth || img.width || 0;
+      const h = img.naturalHeight || img.height || 0;
+      addImage(src, img.alt, w, h);
+    }
+
+    const urlRegex = /url\(\s*(['"]?)(.*?)\1\s*\)/g;
+    const elements = document.querySelectorAll('*');
+    for (const el of elements) {
+      if (el === host || host.contains(el)) continue;
+      const styleComp = window.getComputedStyle(el);
+      const bg = styleComp.backgroundImage;
+      if (!bg || bg === 'none' || !bg.includes('url(')) continue;
+
+      const rect = el.getBoundingClientRect();
+      let match;
+      urlRegex.lastIndex = 0;
+      while ((match = urlRegex.exec(bg)) !== null) {
+        addImage(match[2], '', rect.width, rect.height);
+      }
+    }
+
+    return Array.from(results.values());
+  }
+
+  function updateSelectionUI() {
+    const count = selectedUrls.size;
+    selectionCount.textContent = `${count}件選択中`;
+    downloadBtn.textContent = `選択した画像をダウンロード (${count})`;
+    downloadBtn.disabled = count === 0;
+  }
+
+  function applyFilters() {
+    const minSize = Number(minSizeFilter.value) || 0;
+    const format = formatFilter.value;
+    const query = searchInput.value.trim().toLowerCase();
+
+    filteredImages = allImages.filter((item) => {
+      if (minSize > 0) {
+        const maxDim = Math.max(item.width, item.height);
+        if (maxDim > 0 && maxDim < minSize) {
+          return false;
+        }
+      }
+      if (format !== 'all' && item.ext !== format) {
+        return false;
+      }
+      if (query) {
+        const hay = `${item.url} ${item.alt}`.toLowerCase();
+        if (!hay.includes(query)) return false;
+      }
+      return true;
+    });
+
+    renderGrid();
+  }
+
+  function toggleCardSelection(url, card, checkbox) {
+    if (selectedUrls.has(url)) {
+      selectedUrls.delete(url);
+      card.classList.remove('selected');
+      checkbox.checked = false;
+    } else {
+      selectedUrls.add(url);
+      card.classList.add('selected');
+      checkbox.checked = true;
+    }
+    updateSelectionUI();
+  }
+
+  function positionHoverPreview(clientX, clientY) {
+    if (hoverPreview.hidden) return;
+    lastPointerPos = { x: clientX, y: clientY };
+
+    const offset = 14;
+    const margin = 8;
+    const rect = hoverPreview.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+
+    let left = clientX + offset;
+    if (left + rect.width + margin > vw) {
+      left = clientX - rect.width - offset;
+    }
+    left = Math.max(margin, Math.min(left, vw - rect.width - margin));
+
+    let top = clientY + offset;
+    if (top + rect.height + margin > vh) {
+      top = clientY - rect.height - offset;
+    }
+    top = Math.max(margin, Math.min(top, vh - rect.height - margin));
+
+    hoverPreview.style.left = `${left}px`;
+    hoverPreview.style.top = `${top}px`;
+  }
+
+  function showHoverPreview(item, event) {
+    if (!hoverZoomToggle.checked) return;
+    hoverPreviewImg.src = item.url;
+    const sizeText = item.width > 0 && item.height > 0 ? `${item.width}×${item.height}` : 'サイズ不明';
+    const extText = (item.ext || 'IMG').toUpperCase();
+    hoverPreviewInfo.textContent = `${sizeText} · ${extText}`;
+    hoverPreview.hidden = false;
+    positionHoverPreview(event.clientX, event.clientY);
+  }
+
+  function hideHoverPreview() {
+    hoverPreview.hidden = true;
+  }
+
+  function openLightbox(item) {
+    hideHoverPreview();
+    lightboxImg.src = item.url;
+    const sizeText = item.width > 0 && item.height > 0 ? `${item.width}×${item.height}` : 'サイズ不明';
+    const extText = (item.ext || 'IMG').toUpperCase();
+    lightboxInfo.textContent = `${sizeText} · ${extText}`;
+    lightbox.hidden = false;
+  }
+
+  function renderGrid() {
+    imageGrid.innerHTML = '';
+
+    if (allImages.length === 0) {
+      showStatus('このページでは画像が見つかりませんでした。');
+      return;
+    }
+
+    if (filteredImages.length === 0) {
+      showStatus('フィルター条件に一致する画像がありません。');
+      return;
+    }
+
+    statusMessage.hidden = true;
+    imageGrid.hidden = false;
+
+    const fragment = document.createDocumentFragment();
+
+    for (const item of filteredImages) {
+      const card = document.createElement('div');
+      card.className = 'image-card';
+      if (selectedUrls.has(item.url)) {
+        card.classList.add('selected');
+      }
+      card.title = item.alt ? `${item.alt}\n${item.url}` : item.url;
+
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.className = 'card-checkbox';
+      checkbox.checked = selectedUrls.has(item.url);
+      checkbox.setAttribute('aria-label', '画像を選択');
+
+      const zoomBtn = document.createElement('button');
+      zoomBtn.type = 'button';
+      zoomBtn.className = 'zoom-btn';
+      zoomBtn.title = '拡大表示';
+      zoomBtn.setAttribute('aria-label', '拡大表示');
+      zoomBtn.innerHTML = `
+        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="11" cy="11" r="7"></circle>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          <line x1="11" y1="8" x2="11" y2="14"></line>
+          <line x1="8" y1="11" x2="14" y2="11"></line>
+        </svg>
+      `;
+
+      const thumbWrap = document.createElement('div');
+      thumbWrap.className = 'thumb-wrap';
+
+      const img = document.createElement('img');
+      img.src = item.url;
+      img.alt = item.alt || '';
+      img.loading = 'lazy';
+
+      const meta = document.createElement('div');
+      meta.className = 'card-meta';
+
+      const sizeSpan = document.createElement('span');
+      sizeSpan.className = 'meta-size';
+      sizeSpan.textContent =
+        item.width > 0 && item.height > 0 ? `${item.width}×${item.height}` : 'サイズ不明';
+
+      const extSpan = document.createElement('span');
+      extSpan.className = 'meta-ext';
+      extSpan.textContent = item.ext || 'IMG';
+
+      img.addEventListener('load', () => {
+        if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+          if (item.width === 0 || item.height === 0) {
+            item.width = img.naturalWidth;
+            item.height = img.naturalHeight;
+          }
+          sizeSpan.textContent = `${img.naturalWidth}×${img.naturalHeight}`;
+        }
+      });
+
+      img.addEventListener('error', () => {
+        sizeSpan.textContent = '読込不可';
+      });
+
+      checkbox.addEventListener('click', (e) => {
+        e.stopPropagation();
+        toggleCardSelection(item.url, card, checkbox);
+      });
+
+      zoomBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openLightbox(item);
+      });
+
+      card.addEventListener('click', () => {
+        toggleCardSelection(item.url, card, checkbox);
+      });
+
+      thumbWrap.addEventListener('mouseenter', (e) => {
+        showHoverPreview(item, e);
+      });
+
+      thumbWrap.addEventListener('mousemove', (e) => {
+        if (!hoverPreview.hidden) {
+          positionHoverPreview(e.clientX, e.clientY);
+        }
+      });
+
+      thumbWrap.addEventListener('mouseleave', hideHoverPreview);
+
+      thumbWrap.appendChild(checkbox);
+      thumbWrap.appendChild(zoomBtn);
+      thumbWrap.appendChild(img);
+      meta.appendChild(sizeSpan);
+      meta.appendChild(extSpan);
+      card.appendChild(thumbWrap);
+      card.appendChild(meta);
+      fragment.appendChild(card);
+    }
+
+    imageGrid.appendChild(fragment);
+  }
+
+  function refreshImages() {
+    showStatus('画像を読み込んでいます...');
+    selectedUrls.clear();
+    updateSelectionUI();
+
+    allImages = collectImagesFromPage();
+    totalBadge.textContent = `${allImages.length}件`;
+    applyFilters();
+  }
+
+  function openModal() {
+    isOpen = true;
+    overlay.hidden = false;
+    refreshImages();
+  }
+
+  function closeModal() {
+    isOpen = false;
+    hideHoverPreview();
+    lightbox.hidden = true;
+    overlay.hidden = true;
+  }
+
+  function sanitizeFilenamePart(name) {
+    return name
+      .replace(/[\\/:*?"<>|\x00-\x1f]/g, '_')
+      .replace(/\s+/g, '_')
+      .slice(0, 120);
+  }
+
+  function buildDownloadFilename(url, ext, index, subfolder) {
+    let baseName = '';
+    if (url.startsWith('data:')) {
+      baseName = `image_${index + 1}`;
+    } else {
+      try {
+        const parsed = new URL(url);
+        const segments = parsed.pathname.split('/').filter(Boolean);
+        const last = segments.length > 0 ? decodeURIComponent(segments[segments.length - 1]) : '';
+        baseName = sanitizeFilenamePart(last);
+      } catch {
+        baseName = '';
+      }
+    }
+
+    if (!baseName) {
+      baseName = `image_${index + 1}`;
+    }
+
+    const hasExt = /\.[a-z0-9]{2,5}$/i.test(baseName);
+    if (!hasExt && ext) {
+      baseName = `${baseName}.${ext}`;
+    }
+
+    if (subfolder) {
+      const cleanFolder = subfolder
+        .split(/[\\/]/)
+        .map((part) => sanitizeFilenamePart(part))
+        .filter(Boolean)
+        .join('/');
+      if (cleanFolder) {
+        return `${cleanFolder}/${baseName}`;
+      }
+    }
+
+    return baseName;
+  }
+
+  function triggerAnchorDownload(blobUrl, filename) {
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = filename;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => a.remove(), 1000);
+  }
+
+  function downloadViaXhr(url, filename) {
+    return new Promise((resolve, reject) => {
+      if (typeof GM_xmlhttpRequest !== 'function') {
+        reject(new Error('GM_xmlhttpRequest unavailable'));
+        return;
+      }
+      GM_xmlhttpRequest({
+        method: 'GET',
+        url,
+        responseType: 'blob',
+        onload: (res) => {
+          if (res.status >= 200 && res.status < 300 && res.response) {
+            const blobUrl = URL.createObjectURL(res.response);
+            triggerAnchorDownload(blobUrl, filename);
+            setTimeout(() => URL.revokeObjectURL(blobUrl), 10000);
+            resolve();
+          } else {
+            reject(new Error(`HTTP ${res.status}`));
+          }
+        },
+        onerror: (err) => reject(err)
+      });
+    });
+  }
+
+  function downloadSingleImage(url, filename) {
+    if (url.startsWith('data:')) {
+      triggerAnchorDownload(url, filename);
+      return Promise.resolve();
+    }
+
+    return new Promise((resolve, reject) => {
+      if (typeof GM_download === 'function') {
+        GM_download({
+          url,
+          name: filename,
+          saveAs: false,
+          onload: () => resolve(),
+          onerror: () => {
+            downloadViaXhr(url, filename).then(resolve).catch(reject);
+          }
+        });
+      } else {
+        downloadViaXhr(url, filename).then(resolve).catch(reject);
+      }
+    });
+  }
+
+  async function downloadSelectedImages() {
+    const targets = Array.from(selectedUrls);
+    if (targets.length === 0) return;
+
+    downloadBtn.disabled = true;
+    downloadBtn.textContent = 'ダウンロード中...';
+
+    const subfolder = subfolderInput.value.trim();
+    let successCount = 0;
+    let failCount = 0;
+
+    for (let i = 0; i < targets.length; i++) {
+      const url = targets[i];
+      const item = allImages.find((img) => img.url === url);
+      const ext = item ? item.ext : detectExtension(url);
+      const filename = buildDownloadFilename(url, ext, i, subfolder);
+
+      try {
+        await downloadSingleImage(url, filename);
+        successCount++;
+      } catch (err) {
+        console.warn('Download failed:', url, err);
+        failCount++;
+      }
+
+      if (i < targets.length - 1) {
+        await new Promise((r) => setTimeout(r, 150));
+      }
+    }
+
+    updateSelectionUI();
+
+    if (failCount === 0) {
+      showToast(`${successCount}件のダウンロードを開始しました`, 'success');
+    } else {
+      showToast(`${successCount}件成功 / ${failCount}件失敗しました`, 'error');
+    }
+  }
+
+  // Event listeners
+  fabBtn.addEventListener('click', openModal);
+  closeBtn.addEventListener('click', closeModal);
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay) closeModal();
+  });
+
+  refreshBtn.addEventListener('click', refreshImages);
+  minSizeFilter.addEventListener('change', applyFilters);
+  formatFilter.addEventListener('change', applyFilters);
+  searchInput.addEventListener('input', applyFilters);
+
+  selectAllBtn.addEventListener('click', () => {
+    for (const item of filteredImages) {
+      selectedUrls.add(item.url);
+    }
+    renderGrid();
+    updateSelectionUI();
+  });
+
+  deselectAllBtn.addEventListener('click', () => {
+    selectedUrls.clear();
+    renderGrid();
+    updateSelectionUI();
+  });
+
+  downloadBtn.addEventListener('click', downloadSelectedImages);
+
+  hoverPreviewImg.addEventListener('load', () => {
+    if (!hoverPreview.hidden) {
+      positionHoverPreview(lastPointerPos.x, lastPointerPos.y);
+    }
+  });
+
+  gridContainer.addEventListener('scroll', hideHoverPreview);
+
+  hoverZoomToggle.addEventListener('change', () => {
+    if (!hoverZoomToggle.checked) hideHoverPreview();
+    setSetting(STORAGE_KEY_HOVER_ZOOM, hoverZoomToggle.checked);
+  });
+
+  lightboxCloseBtn.addEventListener('click', () => {
+    lightbox.hidden = true;
+  });
+  lightbox.addEventListener('click', (e) => {
+    if (e.target === lightbox) lightbox.hidden = true;
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (!isOpen) return;
+    if (e.key === 'Escape') {
+      if (!lightbox.hidden) {
+        lightbox.hidden = true;
+      } else {
+        closeModal();
+      }
+    }
+  });
+
+  if (typeof GM_registerMenuCommand === 'function') {
+    GM_registerMenuCommand('画像一覧を開く', openModal);
+    GM_registerMenuCommand('右下ボタンの表示/非表示を切り替え', () => {
+      const next = fabBtn.hidden;
+      fabBtn.hidden = !next;
+      setSetting(STORAGE_KEY_SHOW_FAB, next);
+    });
+  }
+})();

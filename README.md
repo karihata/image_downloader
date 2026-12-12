@@ -18,7 +18,9 @@
   - カードクリックまたはチェックボックスで個別に選択できるほか、「表示中をすべて選択」「選択解除」が可能です。
   - 保存先のサブフォルダ（任意）を指定して、`chrome.downloads` API 経由でまとめてダウンロードできます。
 
-## インストール方法（開発版）
+## インストール方法
+
+### Chrome 拡張機能版（開発版）
 
 1. このリポジトリをクローンまたはダウンロードします。
    ```bash
@@ -28,10 +30,18 @@
 3. 右上の **「デベロッパー モード」** をオンにします。
 4. **「パッケージ化されていない拡張機能を読み込む」** をクリックし、このフォルダを選択します。
 
+### Tampermonkey 版（Android Firefox / PC 対応）
+
+1. Android 版 Firefox（または PC ブラウザ）に **Tampermonkey** 拡張機能をインストールします。
+2. 以下の Raw URL をブラウザで開き、Tampermonkey のインストール画面で「インストール」をタップします。
+   - https://github.com/karihata/image_downloader/raw/main/page-image-downloader.user.js
+3. ページ右下に表示される青い画像アイコンボタン、または Tampermonkey メニューの **「画像一覧を開く」** から起動できます。
+   - モバイルでは各カードの右上にある虫眼鏡アイコンからタップで拡大表示できます。
+
 ## 使い方
 
 1. 画像を取得したい Web ページを開きます。
-2. ツールバーの **Page Image Downloader** アイコンをクリックします。
+2. Chrome 拡張機能版はツールバーのアイコンを、Tampermonkey 版は右下のボタン（または Tampermonkey メニュー）をタップ/クリックします。
 3. 必要に応じてサイズ・形式・キーワードで絞り込み、ダウンロードしたい画像を選択します。
 4. 必要であれば保存先のサブフォルダ名（例: `page-images`）を入力し、**「選択した画像をダウンロード」** をクリックします。
 
@@ -39,11 +49,12 @@
 
 ```text
 .
-├── manifest.json   # 拡張機能のマニフェスト (Manifest V3)
-├── popup.html      # ポップアップ画面の HTML
-├── popup.css       # ポップアップ画面のスタイル
-├── popup.js        # 画像収集・フィルタリング・ダウンロード処理
-└── icons/          # 拡張機能アイコン (16px / 48px / 128px)
+├── manifest.json                 # Chrome 拡張機能のマニフェスト (Manifest V3)
+├── popup.html                    # ポップアップ画面の HTML
+├── popup.css                     # ポップアップ画面のスタイル
+├── popup.js                      # 画像収集・フィルタリング・ダウンロード処理
+├── page-image-downloader.user.js # Tampermonkey 用ユーザースクリプト (Android Firefox 対応)
+└── icons/                        # 拡張機能アイコン (16px / 48px / 128px)
 ```
 
 ## 注意事項
