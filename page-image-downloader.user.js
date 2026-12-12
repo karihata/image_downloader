@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Page Image Downloader
 // @namespace    https://github.com/karihata/image_downloader
-// @version      1.3.0
+// @version      1.4.0
 // @description  ページ内の画像をアイコン（サムネイル）で一覧表示し、選択した画像をまとめてダウンロードします（Android Firefox / PC 対応）
 // @author       karihata
 // @match        *://*/*
@@ -64,7 +64,7 @@
   // Shadow DOM ホスト作成
   const host = document.createElement('div');
   host.id = HOST_ID;
-  host.style.cssText = 'all: initial; position: fixed; z-index: 2147483647; top: 0; left: 0; width: 0; height: 0;';
+  host.style.cssText = 'all: initial; position: fixed; inset: 0; z-index: 2147483647; pointer-events: none;';
   const shadow = host.attachShadow({ mode: 'open' });
 
   const style = document.createElement('style');
@@ -82,6 +82,7 @@
 
     /* Floating Action Button */
     .fab {
+      pointer-events: auto;
       position: fixed;
       right: 14px;
       bottom: 18px;
@@ -114,21 +115,24 @@
 
     /* Overlay & Modal */
     .overlay {
+      pointer-events: auto;
       position: fixed;
       inset: 0;
+      width: 100%;
+      height: 100%;
       z-index: 2147483647;
-      background: rgba(15, 23, 42, 0.55);
+      background: #f8fafc;
       display: flex;
-      align-items: center;
-      justify-content: center;
+      align-items: stretch;
+      justify-content: stretch;
       padding: 0;
     }
 
     .modal {
-      width: 100vw;
-      height: 100dvh;
-      max-width: 100vw;
-      max-height: 100dvh;
+      width: 100%;
+      height: 100%;
+      max-width: 100%;
+      max-height: 100%;
       background: #f8fafc;
       border-radius: 0;
       display: flex;
@@ -639,11 +643,6 @@
       }
 
       .modal {
-        width: 100vw;
-        height: 100dvh;
-        max-width: 100vw;
-        max-height: 100dvh;
-        border-radius: 0;
         font-size: 15px;
       }
 
@@ -754,14 +753,6 @@
 
     /* Landscape Mobile Optimization */
     @media (orientation: landscape) and (max-height: 600px) {
-      .modal {
-        width: 100vw;
-        height: 100dvh;
-        max-width: 100vw;
-        max-height: 100dvh;
-        border-radius: 0;
-      }
-
       .header {
         padding: 6px 12px;
       }
@@ -877,7 +868,7 @@
       <div class="modal" role="dialog" aria-modal="true" aria-label="ページ画像ダウンローダー">
         <header class="header">
           <div class="header-title">
-            <h1>ページ画像ダウンローダー</h1>
+            <h1>ページ画像ダウンローダー <small style="font-weight:500;color:#64748b;font-size:11px;">v1.4.0</small></h1>
             <span id="totalBadge" class="badge">0件</span>
           </div>
           <div class="header-actions">
