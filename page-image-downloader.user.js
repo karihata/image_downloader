@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Page Image Downloader
 // @namespace    https://github.com/karihata/image_downloader
-// @version      1.4.0
+// @version      1.5.0
 // @description  ページ内の画像をアイコン（サムネイル）で一覧表示し、選択した画像をまとめてダウンロードします（Android Firefox / PC 対応）
 // @author       karihata
 // @match        *://*/*
@@ -868,7 +868,7 @@
       <div class="modal" role="dialog" aria-modal="true" aria-label="ページ画像ダウンローダー">
         <header class="header">
           <div class="header-title">
-            <h1>ページ画像ダウンローダー <small style="font-weight:500;color:#64748b;font-size:11px;">v1.4.0</small></h1>
+            <h1>ページ画像ダウンローダー <small style="font-weight:500;color:#64748b;font-size:11px;">v1.5.0</small></h1>
             <span id="totalBadge" class="badge">0件</span>
           </div>
           <div class="header-actions">
@@ -1451,7 +1451,51 @@
     applyFilters();
   }
 
-  function openModal() {
+  let isScrolling = false;
+
+  async function scrollToPageBottom() {
+    const startX = window.scrollX;
+    const startY = window.scrollY;
+    const viewHeight = window.innerHeight || document.documentElement.clientHeight || 800;
+    const step = Math.max(300, Math.floor(viewHeight * 0.85));
+    const maxSteps = 30;
+
+    let currentY = 0;
+    window.scrollTo(0, 0);
+    await new Promise((r) => setTimeout(r, 80));
+
+    for (let i = 0; i < maxSteps; i++) {
+      const scrollHeight = Math.max(
+        document.body ? document.body.scrollHeight : 0,
+        document.documentElement ? document.documentElement.scrollHeight : 0
+      );
+      const maxY = Math.max(0, scrollHeight - viewHeight);
+      if (currentY >= maxY) {
+        break;
+      }
+      currentY = Math.min(currentY + step, maxY);
+      window.scrollTo(0, currentY);
+      await new Promise((r) => setTimeout(r, 140));
+    }
+
+    await new Promise((r) => setTimeout(r, 250));
+    window.scrollTo(startX, startY);
+  }
+
+  async function openModal() {
+    if (isScrolling || isOpen) return;
+    isScrolling = true;
+    fabBtn.disabled = true;
+    fabBtn.style.opacity = '0.5';
+
+    try {
+      await scrollToPageBottom();
+    } finally {
+      isScrolling = false;
+      fabBtn.disabled = false;
+      fabBtn.style.opacity = '';
+    }
+
     isOpen = true;
     overlay.hidden = false;
     refreshImages();
