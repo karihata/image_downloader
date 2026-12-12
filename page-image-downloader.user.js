@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Page Image Downloader
 // @namespace    https://github.com/karihata/image_downloader
-// @version      1.2.0
+// @version      1.3.0
 // @description  ページ内の画像をアイコン（サムネイル）で一覧表示し、選択した画像をまとめてダウンロードします（Android Firefox / PC 対応）
 // @author       karihata
 // @match        *://*/*
@@ -25,6 +25,7 @@
 
   const STORAGE_KEY_HOVER_ZOOM = 'hoverZoom';
   const STORAGE_KEY_SHOW_FAB = 'showFab';
+  const STORAGE_KEY_COLUMNS = 'columnCount';
 
   /** @type {Array<{url: string, alt: string, width: number, height: number, ext: string}>} */
   let allImages = [];
@@ -117,19 +118,19 @@
       inset: 0;
       z-index: 2147483647;
       background: rgba(15, 23, 42, 0.55);
-      backdrop-filter: blur(2px);
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 8px;
+      padding: 0;
     }
 
     .modal {
-      width: min(96vw, 680px);
-      height: min(90dvh, 700px);
+      width: 100vw;
+      height: 100dvh;
+      max-width: 100vw;
+      max-height: 100dvh;
       background: #f8fafc;
-      border-radius: 12px;
-      box-shadow: 0 20px 48px rgba(0, 0, 0, 0.35);
+      border-radius: 0;
       display: flex;
       flex-direction: column;
       overflow: hidden;
@@ -919,6 +920,18 @@
                 <option value="svg">SVG</option>
               </select>
             </label>
+            <label class="filter-item">
+              <span>列数</span>
+              <select id="columnCountSelect">
+                <option value="auto">自動</option>
+                <option value="2">2列</option>
+                <option value="3">3列</option>
+                <option value="4">4列</option>
+                <option value="5">5列</option>
+                <option value="6">6列</option>
+                <option value="8">8列</option>
+              </select>
+            </label>
             <label class="filter-item filter-search">
               <input type="search" id="searchInput" placeholder="URLやaltで絞り込み...">
             </label>
@@ -989,6 +1002,7 @@
   const closeBtn = $('closeBtn');
   const minSizeFilter = $('minSizeFilter');
   const formatFilter = $('formatFilter');
+  const columnCountSelect = $('columnCountSelect');
   const searchInput = $('searchInput');
   const selectAllBtn = $('selectAllBtn');
   const deselectAllBtn = $('deselectAllBtn');
@@ -1016,6 +1030,22 @@
   // 初期設定の反映
   hoverZoomToggle.checked = Boolean(getSetting(STORAGE_KEY_HOVER_ZOOM, true));
   fabBtn.hidden = !getSetting(STORAGE_KEY_SHOW_FAB, true);
+
+  function applyColumnCount() {
+    const val = columnCountSelect.value;
+    if (val === 'auto') {
+      imageGrid.style.gridTemplateColumns = '';
+    } else {
+      const cols = Number(val) || 4;
+      imageGrid.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+    }
+  }
+
+  const savedCols = String(getSetting(STORAGE_KEY_COLUMNS, 'auto'));
+  if (['auto', '2', '3', '4', '5', '6', '8'].includes(savedCols)) {
+    columnCountSelect.value = savedCols;
+  }
+  applyColumnCount();
 
   function showToast(message, type = 'info') {
     if (toastTimer) clearTimeout(toastTimer);
@@ -1595,6 +1625,10 @@
   refreshBtn.addEventListener('click', refreshImages);
   minSizeFilter.addEventListener('change', applyFilters);
   formatFilter.addEventListener('change', applyFilters);
+  columnCountSelect.addEventListener('change', () => {
+    applyColumnCount();
+    setSetting(STORAGE_KEY_COLUMNS, columnCountSelect.value);
+  });
   searchInput.addEventListener('input', applyFilters);
 
   selectAllBtn.addEventListener('click', () => {

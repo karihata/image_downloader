@@ -19,8 +19,10 @@
   const hoverPreview = document.getElementById('hoverPreview');
   const hoverPreviewImg = document.getElementById('hoverPreviewImg');
   const hoverPreviewInfo = document.getElementById('hoverPreviewInfo');
+  const columnCountSelect = document.getElementById('columnCountSelect');
 
   const HOVER_ZOOM_STORAGE_KEY = 'pageImageDownloader.hoverZoom';
+  const COLUMN_COUNT_STORAGE_KEY = 'pageImageDownloader.columnCount';
 
   /** @type {Array<{url: string, alt: string, width: number, height: number, ext: string}>} */
   let allImages = [];
@@ -538,6 +540,30 @@
   } catch {
     // Ignore storage errors
   }
+
+  function applyColumnCount() {
+    const cols = Number(columnCountSelect.value) || 4;
+    imageGrid.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+  }
+
+  columnCountSelect.addEventListener('change', () => {
+    applyColumnCount();
+    try {
+      localStorage.setItem(COLUMN_COUNT_STORAGE_KEY, columnCountSelect.value);
+    } catch {
+      // Ignore storage errors
+    }
+  });
+
+  try {
+    const savedCols = localStorage.getItem(COLUMN_COUNT_STORAGE_KEY);
+    if (savedCols && ['2', '3', '4', '5', '6'].includes(savedCols)) {
+      columnCountSelect.value = savedCols;
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  applyColumnCount();
 
   // Initialize
   loadImagesFromActiveTab();
