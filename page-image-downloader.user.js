@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Page Image Downloader
 // @namespace    https://github.com/karihata/image_downloader
-// @version      1.1.0
+// @version      1.2.0
 // @description  ページ内の画像をアイコン（サムネイル）で一覧表示し、選択した画像をまとめてダウンロードします（Android Firefox / PC 対応）
 // @author       karihata
 // @match        *://*/*
@@ -748,6 +748,116 @@
         bottom: 112px;
         font-size: 14px;
         padding: 10px 16px;
+      }
+    }
+
+    /* Landscape Mobile Optimization */
+    @media (orientation: landscape) and (max-height: 600px) {
+      .modal {
+        width: 100vw;
+        height: 100dvh;
+        max-width: 100vw;
+        max-height: 100dvh;
+        border-radius: 0;
+      }
+
+      .header {
+        padding: 6px 12px;
+      }
+
+      .icon-btn {
+        width: 34px;
+        height: 34px;
+      }
+
+      .filters {
+        padding: 6px 12px;
+        gap: 6px;
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+      }
+
+      .filter-row {
+        flex: 1 1 auto;
+        gap: 6px;
+      }
+
+      .filter-item select,
+      .filter-item input {
+        height: 32px;
+        font-size: 13px;
+      }
+
+      .action-row {
+        gap: 6px;
+      }
+
+      .btn {
+        height: 32px;
+        padding: 0 10px;
+        font-size: 12px;
+      }
+
+      .grid-container {
+        padding: 8px 12px;
+      }
+
+      .image-grid {
+        grid-template-columns: repeat(4, 1fr);
+        gap: 8px;
+      }
+
+      .card-checkbox {
+        width: 22px;
+        height: 22px;
+        top: 6px;
+        left: 6px;
+      }
+
+      .zoom-btn {
+        width: 30px;
+        height: 30px;
+        top: 6px;
+        right: 6px;
+      }
+
+      .card-meta {
+        padding: 4px 6px;
+        font-size: 11px;
+      }
+
+      .footer {
+        padding: 6px 12px;
+        flex-wrap: nowrap;
+        gap: 8px;
+      }
+
+      .folder-input {
+        height: 34px;
+        font-size: 13px;
+      }
+
+      .btn-primary {
+        width: auto;
+        height: 36px;
+        font-size: 13px;
+        padding: 0 14px;
+      }
+
+      .lightbox {
+        padding: 8px;
+        gap: 6px;
+      }
+
+      .lightbox-bar .btn {
+        height: 36px;
+        font-size: 13px;
+      }
+
+      .toast {
+        bottom: 56px;
       }
     }
   `;
