@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Page Image Downloader
 // @namespace    https://github.com/karihata/image_downloader
-// @version      1.6.0
+// @version      1.7.0
 // @description  ページ内の画像をアイコン（サムネイル）で一覧表示し、選択した画像をまとめてダウンロードします（Android Firefox / PC 対応）
 // @author       karihata
 // @match        *://*/*
@@ -26,6 +26,7 @@
   const STORAGE_KEY_HOVER_ZOOM = 'hoverZoom';
   const STORAGE_KEY_SHOW_FAB = 'showFab';
   const STORAGE_KEY_COLUMNS = 'columnCount';
+  const STORAGE_KEY_ZIP = 'zipDownload';
 
   /** @type {Array<{url: string, alt: string, width: number, height: number, ext: string}>} */
   let allImages = [];
@@ -868,7 +869,7 @@
       <div class="modal" role="dialog" aria-modal="true" aria-label="ページ画像ダウンローダー">
         <header class="header">
           <div class="header-title">
-            <h1>ページ画像ダウンローダー <small style="font-weight:500;color:#64748b;font-size:11px;">v1.6.0</small></h1>
+            <h1>ページ画像ダウンローダー <small style="font-weight:500;color:#64748b;font-size:11px;">v1.7.0</small></h1>
             <span id="totalBadge" class="badge">0件</span>
           </div>
           <div class="header-actions">
@@ -938,6 +939,10 @@
                 <input type="checkbox" id="hoverZoomToggle" checked>
                 <span>ホバーで拡大</span>
               </label>
+              <label class="hover-zoom-option" style="display:inline-flex !important;" title="選択した画像を1つのZIPファイルにまとめてダウンロードします">
+                <input type="checkbox" id="zipToggle">
+                <span>ZIPでまとめる</span>
+              </label>
               <span id="selectionCount" class="selection-count">0件選択中</span>
             </div>
           </div>
@@ -998,6 +1003,7 @@
   const selectAllBtn = $('selectAllBtn');
   const deselectAllBtn = $('deselectAllBtn');
   const hoverZoomToggle = $('hoverZoomToggle');
+  const zipToggle = $('zipToggle');
   const selectionCount = $('selectionCount');
   const gridContainer = $('gridContainer');
   const statusMessage = $('statusMessage');
@@ -1020,6 +1026,8 @@
 
   // 初期設定の反映
   hoverZoomToggle.checked = Boolean(getSetting(STORAGE_KEY_HOVER_ZOOM, true));
+  const isAndroidDefaultZip = /Android/i.test(navigator.userAgent);
+  zipToggle.checked = Boolean(getSetting(STORAGE_KEY_ZIP, isAndroidDefaultZip));
   fabBtn.hidden = !getSetting(STORAGE_KEY_SHOW_FAB, true);
 
   function applyColumnCount() {
@@ -1718,12 +1726,227 @@
     }
   }
 
+  const CRC32_TABLE = (() => {
+    const table = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) {
+      let c = i;
+      for (let k = 0; k < 8; k++) {
+        c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+      }
+      table[i] = c >>> 0;
+    }
+    return table;
+  })();
+
+  function crc32(bytes) {
+    let crc = 0xffffffff;
+    for (let i = 0; i < bytes.length; i++) {
+      crc = CRC32_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+    }
+    return (crc ^ 0xffffffff) >>> 0;
+  }
+
+  function createZipBlob(files) {
+    const encoder = new TextEncoder();
+    const localParts = [];
+    const centralParts = [];
+    let offset = 0;
+
+    const now = new Date();
+    const dosTime =
+      ((now.getHours() & 0x1f) << 11) |
+      ((now.getMinutes() & 0x3f) << 5) |
+      ((now.getSeconds() >> 1) & 0x1f);
+    const dosDate =
+      (((Math.max(1980, now.getFullYear()) - 1980) & 0x7f) << 9) |
+      (((now.getMonth() + 1) & 0x0f) << 5) |
+      (now.getDate() & 0x1f);
+
+    for (const file of files) {
+      const nameBytes = encoder.encode(file.name);
+      const data = file.data;
+      const crc = crc32(data);
+      const size = data.length;
+
+      const localHeader = new Uint8Array(30 + nameBytes.length);
+      const lv = new DataView(localHeader.buffer);
+      lv.setUint32(0, 0x04034b50, true);
+      lv.setUint16(4, 20, true);
+      lv.setUint16(6, 0x0800, true);
+      lv.setUint16(8, 0, true);
+      lv.setUint16(10, dosTime, true);
+      lv.setUint16(12, dosDate, true);
+      lv.setUint32(14, crc, true);
+      lv.setUint32(18, size, true);
+      lv.setUint32(22, size, true);
+      lv.setUint16(26, nameBytes.length, true);
+      lv.setUint16(28, 0, true);
+      localHeader.set(nameBytes, 30);
+
+      localParts.push(localHeader, data);
+
+      const centralHeader = new Uint8Array(46 + nameBytes.length);
+      const cv = new DataView(centralHeader.buffer);
+      cv.setUint32(0, 0x02014b50, true);
+      cv.setUint16(4, 20, true);
+      cv.setUint16(6, 20, true);
+      cv.setUint16(8, 0x0800, true);
+      cv.setUint16(10, 0, true);
+      cv.setUint16(12, dosTime, true);
+      cv.setUint16(14, dosDate, true);
+      cv.setUint32(16, crc, true);
+      cv.setUint32(20, size, true);
+      cv.setUint32(24, size, true);
+      cv.setUint16(28, nameBytes.length, true);
+      cv.setUint16(30, 0, true);
+      cv.setUint16(32, 0, true);
+      cv.setUint16(34, 0, true);
+      cv.setUint16(36, 0, true);
+      cv.setUint32(38, 0, true);
+      cv.setUint32(42, offset, true);
+      centralHeader.set(nameBytes, 46);
+
+      centralParts.push(centralHeader);
+      offset += localHeader.length + size;
+    }
+
+    let centralSize = 0;
+    for (const part of centralParts) {
+      centralSize += part.length;
+    }
+
+    const endRecord = new Uint8Array(22);
+    const ev = new DataView(endRecord.buffer);
+    ev.setUint32(0, 0x06054b50, true);
+    ev.setUint16(4, 0, true);
+    ev.setUint16(6, 0, true);
+    ev.setUint16(8, files.length, true);
+    ev.setUint16(10, files.length, true);
+    ev.setUint32(12, centralSize, true);
+    ev.setUint32(16, offset, true);
+    ev.setUint16(20, 0, true);
+
+    return new Blob([...localParts, ...centralParts, endRecord], { type: 'application/zip' });
+  }
+
+  function makeUniqueZipEntryName(rawName, usedNames) {
+    const clean = (rawName || 'image').split('/').pop() || 'image';
+    if (!usedNames.has(clean)) {
+      usedNames.add(clean);
+      return clean;
+    }
+    const dotIdx = clean.lastIndexOf('.');
+    const stem = dotIdx > 0 ? clean.slice(0, dotIdx) : clean;
+    const ext = dotIdx > 0 ? clean.slice(dotIdx) : '';
+    let counter = 2;
+    while (usedNames.has(`${stem}_${counter}${ext}`)) {
+      counter++;
+    }
+    const unique = `${stem}_${counter}${ext}`;
+    usedNames.add(unique);
+    return unique;
+  }
+
+  function fetchImageBytesViaXhr(url) {
+    return new Promise((resolve, reject) => {
+      if (typeof GM_xmlhttpRequest !== 'function') {
+        reject(new Error('GM_xmlhttpRequest unavailable'));
+        return;
+      }
+      GM_xmlhttpRequest({
+        method: 'GET',
+        url,
+        responseType: 'arraybuffer',
+        timeout: 15000,
+        headers: {
+          Referer: location.href
+        },
+        onload: (res) => {
+          if (res.status >= 200 && res.status < 300 && res.response) {
+            resolve(new Uint8Array(res.response));
+          } else {
+            reject(new Error(`HTTP ${res.status}`));
+          }
+        },
+        onerror: (err) => reject(err || new Error('GM_xmlhttpRequest error')),
+        ontimeout: () => reject(new Error('GM_xmlhttpRequest timeout'))
+      });
+    });
+  }
+
+  async function fetchImageBytes(url) {
+    if (url.startsWith('data:')) {
+      const blob = dataUrlToBlob(url);
+      return new Uint8Array(await blob.arrayBuffer());
+    }
+    try {
+      return await fetchImageBytesViaXhr(url);
+    } catch {
+      const res = await fetch(url, { mode: 'cors', credentials: 'include' });
+      if (!res.ok) throw new Error(`Fetch HTTP ${res.status}`);
+      return new Uint8Array(await res.arrayBuffer());
+    }
+  }
+
+  async function downloadAsZip(targets, subfolder) {
+    const files = [];
+    const usedNames = new Set();
+    let failCount = 0;
+
+    for (let i = 0; i < targets.length; i++) {
+      downloadBtn.textContent = `ZIP作成中... (${i + 1}/${targets.length})`;
+      const url = targets[i];
+      const item = allImages.find((img) => img.url === url);
+      const ext = item ? item.ext : detectExtension(url);
+      const rawFilename = buildDownloadFilename(url, ext, i, '') || `image_${i + 1}`;
+      const entryName = makeUniqueZipEntryName(rawFilename, usedNames);
+
+      try {
+        const bytes = await fetchImageBytes(url);
+        files.push({ name: entryName, data: bytes });
+      } catch (err) {
+        console.warn('ZIP fetch failed:', url, err);
+        failCount++;
+      }
+    }
+
+    if (files.length === 0) {
+      updateSelectionUI();
+      showToast('画像の取得に失敗しました', 'error');
+      return;
+    }
+
+    const zipBlob = createZipBlob(files);
+    const blobUrl = URL.createObjectURL(zipBlob);
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+    const cleanFolder = subfolder ? sanitizeFilenamePart(subfolder) : '';
+    const zipFilename = cleanFolder ? `${cleanFolder}.zip` : `images_${stamp}.zip`;
+
+    triggerAnchorDownload(blobUrl, zipFilename);
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 30000);
+    updateSelectionUI();
+
+    if (failCount === 0) {
+      showToast(`${files.length}件をZIPでダウンロードしました`, 'success');
+    } else {
+      showToast(`${files.length}件をZIP保存（${failCount}件取得失敗）`, 'info');
+    }
+  }
+
   async function downloadSelectedImages() {
     const targets = Array.from(selectedUrls);
     if (targets.length === 0) return;
 
     downloadBtn.disabled = true;
     const subfolder = subfolderInput.value.trim();
+
+    if (zipToggle.checked) {
+      await downloadAsZip(targets, subfolder);
+      return;
+    }
+
     let successCount = 0;
     let failCount = 0;
 
@@ -1799,6 +2022,10 @@
   hoverZoomToggle.addEventListener('change', () => {
     if (!hoverZoomToggle.checked) hideHoverPreview();
     setSetting(STORAGE_KEY_HOVER_ZOOM, hoverZoomToggle.checked);
+  });
+
+  zipToggle.addEventListener('change', () => {
+    setSetting(STORAGE_KEY_ZIP, zipToggle.checked);
   });
 
   lightboxPrevBtn.addEventListener('click', () => {
