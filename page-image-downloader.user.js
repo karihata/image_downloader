@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Page Image Downloader
 // @namespace    https://github.com/karihata/image_downloader
-// @version      1.9.0
+// @version      1.10.0
 // @description  ページ内の画像をアイコン（サムネイル）で一覧表示し、選択した画像をまとめてダウンロードします（Android Firefox / PC 対応）
 // @author       karihata
 // @match        *://*/*
@@ -357,7 +357,7 @@
     .grid-container {
       flex: 1;
       overflow-y: auto;
-      padding: calc(var(--topbar-height, 0px) + 10px) 12px 10px;
+      padding: calc(var(--topbar-height, 0px) + 10px) 12px 84px;
       -webkit-overflow-scrolling: touch;
     }
 
@@ -477,24 +477,14 @@
       border-radius: 3px;
     }
 
-    /* Footer */
-    .footer {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 10px 12px;
-      background: #ffffff;
-      border-top: 1px solid #e2e8f0;
-    }
-
+    /* Folder input in header/filters & Floating Download Button */
     .folder-input-wrap {
       display: flex;
       align-items: center;
       gap: 6px;
+      min-width: 140px;
+      max-width: 240px;
       flex: 1;
-      min-width: 150px;
     }
 
     .folder-label {
@@ -506,12 +496,46 @@
     .folder-input {
       flex: 1;
       min-width: 0;
-      height: 36px;
+      height: 32px;
       padding: 0 8px;
       border: 1px solid #cbd5e1;
       border-radius: 6px;
       font-size: 12px;
+      color: #1e293b;
+      background: #ffffff;
       outline: none;
+    }
+
+    .download-fab {
+      position: absolute;
+      right: 16px;
+      bottom: 18px;
+      z-index: 15;
+      height: 44px;
+      padding: 0 20px;
+      border-radius: 999px;
+      border: none;
+      background: linear-gradient(135deg, #2563eb, #3b82f6);
+      color: #ffffff;
+      font-size: 13px;
+      font-weight: 700;
+      box-shadow: 0 6px 18px rgba(37, 99, 235, 0.42);
+      cursor: pointer;
+      white-space: nowrap;
+      touch-action: manipulation;
+      transition: transform 0.15s, opacity 0.15s, background-color 0.15s;
+    }
+
+    .download-fab:hover:not(:disabled) {
+      transform: translateY(-1px);
+      background: linear-gradient(135deg, #1d4ed8, #2563eb);
+    }
+
+    .download-fab:disabled {
+      background: #94a3b8;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.18);
+      cursor: not-allowed;
+      opacity: 0.78;
     }
 
     /* Hover Preview (PC) */
@@ -715,7 +739,7 @@
       }
 
       .grid-container {
-        padding: calc(var(--topbar-height, 0px) + 12px) 12px 12px;
+        padding: calc(var(--topbar-height, 0px) + 12px) 12px 88px;
       }
 
       .image-grid {
@@ -743,28 +767,25 @@
         font-size: 12px;
       }
 
-      .footer {
-        padding: 12px 14px;
-        gap: 10px;
-      }
-
       .folder-label {
-        font-size: 14px;
+        font-size: 13px;
       }
 
       .folder-input {
-        height: 42px;
+        height: 40px;
         font-size: 15px;
       }
 
-      .btn-primary {
-        width: 100%;
-        height: 46px;
-        font-size: 15px;
+      .download-fab {
+        right: 14px;
+        bottom: 16px;
+        height: 48px;
+        padding: 0 20px;
+        font-size: 14px;
       }
 
       .toast {
-        bottom: 112px;
+        bottom: 76px;
         font-size: 14px;
         padding: 10px 16px;
       }
@@ -812,7 +833,7 @@
       }
 
       .grid-container {
-        padding: calc(var(--topbar-height, 0px) + 8px) 12px 8px;
+        padding: calc(var(--topbar-height, 0px) + 8px) 12px 72px;
       }
 
       .image-grid {
@@ -839,22 +860,17 @@
         font-size: 11px;
       }
 
-      .footer {
-        padding: 6px 12px;
-        flex-wrap: nowrap;
-        gap: 8px;
-      }
-
       .folder-input {
-        height: 34px;
+        height: 32px;
         font-size: 13px;
       }
 
-      .btn-primary {
-        width: auto;
-        height: 36px;
+      .download-fab {
+        right: 14px;
+        bottom: 12px;
+        height: 40px;
+        padding: 0 16px;
         font-size: 13px;
-        padding: 0 14px;
       }
 
       .lightbox {
@@ -888,7 +904,7 @@
         <div id="topBar" class="top-bar">
         <header class="header">
           <div class="header-title">
-            <h1>ページ画像ダウンローダー <small style="font-weight:500;color:#64748b;font-size:11px;">v1.9.0</small></h1>
+            <h1>ページ画像ダウンローダー <small style="font-weight:500;color:#64748b;font-size:11px;">v1.10.0</small></h1>
             <span id="totalBadge" class="badge">0件</span>
           </div>
           <div class="header-actions">
@@ -946,6 +962,10 @@
             <label class="filter-item filter-search">
               <input type="search" id="searchInput" placeholder="URLやaltで絞り込み...">
             </label>
+            <div class="folder-input-wrap">
+              <label for="subfolderInput" class="folder-label">サブフォルダ:</label>
+              <input type="text" id="subfolderInput" class="folder-input" placeholder="任意 (例: page-images)">
+            </div>
           </div>
 
           <div class="action-row">
@@ -973,15 +993,9 @@
           <div id="imageGrid" class="image-grid" hidden></div>
         </main>
 
-        <footer class="footer">
-          <div class="folder-input-wrap">
-            <label for="subfolderInput" class="folder-label">サブフォルダ:</label>
-            <input type="text" id="subfolderInput" class="folder-input" placeholder="任意 (例: page-images)">
-          </div>
-          <button id="downloadBtn" class="btn btn-primary" type="button" disabled>
-            選択した画像をダウンロード (0)
-          </button>
-        </footer>
+        <button id="downloadBtn" class="download-fab" type="button" disabled>
+          選択した画像をダウンロード (0)
+        </button>
 
         <div id="lightbox" class="lightbox" hidden>
           <div class="lightbox-stage">
@@ -1213,9 +1227,8 @@
     const query = searchInput.value.trim().toLowerCase();
 
     filteredImages = allImages.filter((item) => {
-      if (minSize > 0) {
-        const maxDim = Math.max(item.width, item.height);
-        if (maxDim > 0 && maxDim < minSize) {
+      if (minSize > 0 && item.width > 0 && item.height > 0) {
+        if (Math.min(item.width, item.height) < minSize) {
           return false;
         }
       }
