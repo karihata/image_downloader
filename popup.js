@@ -23,6 +23,7 @@
 
   const HOVER_ZOOM_STORAGE_KEY = 'pageImageDownloader.hoverZoom';
   const COLUMN_COUNT_STORAGE_KEY = 'pageImageDownloader.columnCount';
+  const MIN_SIZE_STORAGE_KEY = 'pageImageDownloader.minSize';
 
   /** @type {Array<{url: string, alt: string, width: number, height: number, ext: string}>} */
   let allImages = [];
@@ -493,7 +494,14 @@
 
   // Event listeners
   refreshBtn.addEventListener('click', loadImagesFromActiveTab);
-  minSizeFilter.addEventListener('change', applyFilters);
+  minSizeFilter.addEventListener('change', () => {
+    try {
+      localStorage.setItem(MIN_SIZE_STORAGE_KEY, minSizeFilter.value);
+    } catch {
+      // Ignore storage errors
+    }
+    applyFilters();
+  });
   formatFilter.addEventListener('change', applyFilters);
   searchInput.addEventListener('input', applyFilters);
 
@@ -564,6 +572,15 @@
     // Ignore storage errors
   }
   applyColumnCount();
+
+  try {
+    const savedMinSize = localStorage.getItem(MIN_SIZE_STORAGE_KEY);
+    if (savedMinSize && ['0', '50', '100', '200', '400', '600'].includes(savedMinSize)) {
+      minSizeFilter.value = savedMinSize;
+    }
+  } catch {
+    // Ignore storage errors
+  }
 
   // Initialize
   loadImagesFromActiveTab();

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Page Image Downloader
 // @namespace    https://github.com/karihata/image_downloader
-// @version      1.7.0
+// @version      1.8.0
 // @description  ページ内の画像をアイコン（サムネイル）で一覧表示し、選択した画像をまとめてダウンロードします（Android Firefox / PC 対応）
 // @author       karihata
 // @match        *://*/*
@@ -27,6 +27,7 @@
   const STORAGE_KEY_SHOW_FAB = 'showFab';
   const STORAGE_KEY_COLUMNS = 'columnCount';
   const STORAGE_KEY_ZIP = 'zipDownload';
+  const STORAGE_KEY_MIN_SIZE = 'minSize';
 
   /** @type {Array<{url: string, alt: string, width: number, height: number, ext: string}>} */
   let allImages = [];
@@ -869,7 +870,7 @@
       <div class="modal" role="dialog" aria-modal="true" aria-label="ページ画像ダウンローダー">
         <header class="header">
           <div class="header-title">
-            <h1>ページ画像ダウンローダー <small style="font-weight:500;color:#64748b;font-size:11px;">v1.7.0</small></h1>
+            <h1>ページ画像ダウンローダー <small style="font-weight:500;color:#64748b;font-size:11px;">v1.8.0</small></h1>
             <span id="totalBadge" class="badge">0件</span>
           </div>
           <div class="header-actions">
@@ -1045,6 +1046,11 @@
     columnCountSelect.value = savedCols;
   }
   applyColumnCount();
+
+  const savedMinSize = String(getSetting(STORAGE_KEY_MIN_SIZE, '50'));
+  if (['0', '50', '100', '200', '400', '600'].includes(savedMinSize)) {
+    minSizeFilter.value = savedMinSize;
+  }
 
   function showToast(message, type = 'info') {
     if (toastTimer) clearTimeout(toastTimer);
@@ -1987,7 +1993,10 @@
   });
 
   refreshBtn.addEventListener('click', refreshImages);
-  minSizeFilter.addEventListener('change', applyFilters);
+  minSizeFilter.addEventListener('change', () => {
+    setSetting(STORAGE_KEY_MIN_SIZE, minSizeFilter.value);
+    applyFilters();
+  });
   formatFilter.addEventListener('change', applyFilters);
   columnCountSelect.addEventListener('change', () => {
     applyColumnCount();
