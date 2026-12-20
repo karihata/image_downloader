@@ -11,7 +11,7 @@
     <header class="header">
       <div class="header-title">
         <img src="icons/icon48.png" alt="" class="logo">
-        <h1>ページ画像ダウンローダー</h1>
+        <h1>ページ画像ダウンローダー <small id="versionLabel" class="version-label"></small></h1>
         <span id="totalBadge" class="badge">0件</span>
       </div>
       <button id="refreshBtn" class="icon-btn" title="ページから画像を再取得" aria-label="再取得">
@@ -49,11 +49,13 @@
         <label class="filter-item">
           <span>列数</span>
           <select id="columnCountSelect">
+            <option value="auto" selected>自動</option>
             <option value="2">2列</option>
             <option value="3">3列</option>
-            <option value="4" selected>4列</option>
+            <option value="4">4列</option>
             <option value="5">5列</option>
             <option value="6">6列</option>
+            <option value="8">8列</option>
           </select>
         </label>
         <label class="filter-item filter-search">
@@ -70,6 +72,10 @@
           <label class="hover-zoom-option" title="画像にカーソルを乗せたとき拡大プレビューを表示します">
             <input type="checkbox" id="hoverZoomToggle" checked>
             <span>ホバーで拡大</span>
+          </label>
+          <label class="hover-zoom-option" title="選択した画像を1つのZIPファイルにまとめてダウンロードします">
+            <input type="checkbox" id="zipToggle">
+            <span>ZIPでまとめる</span>
           </label>
           <span id="selectionCount" class="selection-count">0件選択中</span>
         </div>
@@ -90,6 +96,18 @@
         選択した画像をダウンロード (0)
       </button>
     </footer>
+    <div id="lightbox" class="lightbox" hidden>
+      <div class="lightbox-stage">
+        <img id="lightboxImg" alt="">
+      </div>
+      <div id="lightboxInfo" class="lightbox-info"></div>
+      <div class="lightbox-bar">
+        <button id="lightboxPrevBtn" class="btn btn-secondary" type="button">← 前へ</button>
+        <button id="lightboxSelectBtn" class="btn btn-secondary btn-lightbox-select" type="button">選択する</button>
+        <button id="lightboxNextBtn" class="btn btn-secondary" type="button">次へ →</button>
+        <button id="lightboxCloseBtn" class="btn btn-secondary" type="button">閉じる</button>
+      </div>
+    </div>
     <div id="hoverPreview" class="hover-preview" hidden>
       <img id="hoverPreviewImg" alt="">
       <div id="hoverPreviewInfo" class="hover-preview-info"></div>

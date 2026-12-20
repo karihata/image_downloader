@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Page Image Downloader",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "現在のページ内の画像をアイコン（サムネイル）で一覧表示し、選択した画像をまとめてダウンロードします。",
   "permissions": [
     "activeTab",
