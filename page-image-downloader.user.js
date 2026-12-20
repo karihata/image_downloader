@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Page Image Downloader
 // @namespace    https://github.com/karihata/image_downloader
-// @version      1.8.0
+// @version      1.9.0
 // @description  ページ内の画像をアイコン（サムネイル）で一覧表示し、選択した画像をまとめてダウンロードします（Android Firefox / PC 対応）
 // @author       karihata
 // @match        *://*/*
@@ -336,11 +336,28 @@
       opacity: 0.7;
     }
 
+    /* Top Bar (Auto-hide on scroll) */
+    .top-bar {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 10;
+      background: #ffffff;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+      transition: transform 0.22s ease;
+      will-change: transform;
+    }
+
+    .top-bar.hidden-bar {
+      transform: translateY(-100%);
+    }
+
     /* Grid */
     .grid-container {
       flex: 1;
       overflow-y: auto;
-      padding: 10px 12px;
+      padding: calc(var(--topbar-height, 0px) + 10px) 12px 10px;
       -webkit-overflow-scrolling: touch;
     }
 
@@ -698,7 +715,7 @@
       }
 
       .grid-container {
-        padding: 12px;
+        padding: calc(var(--topbar-height, 0px) + 12px) 12px 12px;
       }
 
       .image-grid {
@@ -795,7 +812,7 @@
       }
 
       .grid-container {
-        padding: 8px 12px;
+        padding: calc(var(--topbar-height, 0px) + 8px) 12px 8px;
       }
 
       .image-grid {
@@ -868,9 +885,10 @@
 
     <div id="pidOverlay" class="overlay" hidden>
       <div class="modal" role="dialog" aria-modal="true" aria-label="ページ画像ダウンローダー">
+        <div id="topBar" class="top-bar">
         <header class="header">
           <div class="header-title">
-            <h1>ページ画像ダウンローダー <small style="font-weight:500;color:#64748b;font-size:11px;">v1.8.0</small></h1>
+            <h1>ページ画像ダウンローダー <small style="font-weight:500;color:#64748b;font-size:11px;">v1.9.0</small></h1>
             <span id="totalBadge" class="badge">0件</span>
           </div>
           <div class="header-actions">
@@ -948,6 +966,7 @@
             </div>
           </div>
         </section>
+        </div>
 
         <main id="gridContainer" class="grid-container">
           <div id="statusMessage" class="status-message">画像を読み込んでいます...</div>
@@ -994,6 +1013,8 @@
   const $ = (sel) => shadow.getElementById(sel);
   const fabBtn = $('pidFab');
   const overlay = $('pidOverlay');
+  const topBar = $('topBar');
+  const modalEl = shadow.querySelector('.modal');
   const totalBadge = $('totalBadge');
   const refreshBtn = $('refreshBtn');
   const closeBtn = $('closeBtn');
@@ -1455,7 +1476,22 @@
     imageGrid.appendChild(fragment);
   }
 
+  let lastScrollTop = 0;
+
+  function updateTopBarHeight() {
+    if (!topBar || !modalEl) return;
+    const h = topBar.offsetHeight || 0;
+    modalEl.style.setProperty('--topbar-height', `${h}px`);
+  }
+
+  function showTopBar() {
+    if (topBar) topBar.classList.remove('hidden-bar');
+  }
+
   function refreshImages() {
+    showTopBar();
+    lastScrollTop = 0;
+    gridContainer.scrollTop = 0;
     showStatus('画像を読み込んでいます...');
     selectedUrls.clear();
     updateSelectionUI();
@@ -1463,6 +1499,7 @@
     allImages = collectImagesFromPage();
     totalBadge.textContent = `${allImages.length}件`;
     applyFilters();
+    updateTopBarHeight();
   }
 
   let isScrolling = false;
@@ -2026,7 +2063,33 @@
     }
   });
 
-  gridContainer.addEventListener('scroll', hideHoverPreview);
+  gridContainer.addEventListener('scroll', () => {
+    hideHoverPreview();
+    if (!topBar || !isOpen) return;
+    const currentScrollTop = Math.max(0, gridContainer.scrollTop);
+    const threshold = 10;
+
+    if (currentScrollTop <= threshold) {
+      topBar.classList.remove('hidden-bar');
+      lastScrollTop = currentScrollTop;
+      return;
+    }
+
+    const delta = currentScrollTop - lastScrollTop;
+    if (delta > threshold) {
+      topBar.classList.add('hidden-bar');
+      lastScrollTop = currentScrollTop;
+    } else if (delta < -threshold) {
+      topBar.classList.remove('hidden-bar');
+      lastScrollTop = currentScrollTop;
+    }
+  });
+
+  window.addEventListener('resize', () => {
+    if (isOpen) {
+      updateTopBarHeight();
+    }
+  });
 
   hoverZoomToggle.addEventListener('change', () => {
     if (!hoverZoomToggle.checked) hideHoverPreview();
